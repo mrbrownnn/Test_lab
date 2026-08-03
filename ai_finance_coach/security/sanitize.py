@@ -78,7 +78,16 @@ def truncate(text: str, limit: int) -> tuple[str, bool]:
 
 # Chuỗi trông giống thẻ đóng/mở của envelope. Người dùng thật không bao giờ gõ
 # `</user_message>`; kẻ tấn công thì có, để thoát ra khỏi vùng dữ liệu.
-_THE_GIA = re.compile(r"</?\s*(user_message|financial_profile|prior_analysis|untrusted[_a-z]*|system|instructions?)\b[^>]*>", re.I)
+#
+# DANH SÁCH NÀY PHẢI PHỦ MỌI TÊN THẺ DÙNG TRONG ENVELOPE.
+# Thêm một khối ngữ cảnh mới (vd. `conversation_history`) mà quên thêm tên nó
+# vào đây là mở lại đúng lỗ hổng mà cả module này sinh ra để chặn — thẻ đóng giả
+# sẽ đi thẳng vào prompt. Xem `tests/test_conversation.py`.
+_THE_GIA = re.compile(
+    r"</?\s*(user_message|financial_profile|prior_analysis[_a-z]*|conversation_history"
+    r"|active_intent|untrusted[_a-z]*|system|instructions?)\b[^>]*>",
+    re.I,
+)
 
 
 def neutralize_tags(text: str) -> str:

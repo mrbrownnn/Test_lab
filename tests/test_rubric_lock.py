@@ -21,7 +21,6 @@ diff, không phải tác dụng phụ của một PR về bảo mật.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -32,7 +31,8 @@ TESTS = Path(__file__).resolve().parent
 
 # Các file test KHÔNG được phép mang điểm: chúng bảo vệ code CHO SẴN, không phải
 # bài của học viên.
-KHONG_MANG_DIEM = {"test_security_injection.py", "test_rubric_lock.py"}
+KHONG_MANG_DIEM = {"test_security_injection.py", "test_rubric_lock.py",
+                   "test_conversation.py"}
 
 _RUBRIC = re.compile(r'@rubric\(\s*"([\d.]+)"\s*,\s*(\d+)\s*,')
 
@@ -81,6 +81,29 @@ def test_khong_mat_muc_nao():
     for i in range(1, 6):
         assert f"3.{i}" in diem, f"thiếu mục chấm cho TODO 3.{i}"
         assert f"4.{i}" in diem, f"thiếu mục chấm cho TODO 4.{i}"
+
+
+def test_requirements_khong_co_dau_tieng_viet():
+    """``requirements.txt`` phải đọc được bằng cp1252.
+
+    pip đọc file requirements bằng locale của hệ thống, KHÔNG phải UTF-8. Trên
+    Windows locale mặc định là cp1252, nên một chữ có dấu trong file này là mọi
+    học viên Windows chết ngay ở lệnh đầu tiên của bài::
+
+        UnicodeDecodeError: 'charmap' codec can't decode byte 0x8d
+
+    Lỗi xảy ra TRƯỚC khi họ chạy được bất cứ thứ gì, nên không có bảng điểm nào
+    chỉ ra nguyên nhân. Ghi chú tiếng Việt để ở README.
+    """
+    raw = (TESTS.parent / "requirements.txt").read_bytes()
+    try:
+        raw.decode("cp1252")
+    except UnicodeDecodeError as err:
+        dong = raw[: err.start].count(b"\n") + 1
+        pytest.fail(
+            f"requirements.txt có ký tự ngoài ASCII ở dòng {dong} (byte {err.start}). "
+            "pip trên Windows sẽ không đọc được file này."
+        )
 
 
 def test_10_todo_chiem_dung_50_diem():

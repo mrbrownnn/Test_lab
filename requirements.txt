@@ -1,10 +1,15 @@
-# Cài:  pip install -r requirements.txt
+# Cai dat:  pip install -r requirements.txt
 #
-# KHÔNG có SDK của nhà cung cấp, KHÔNG có framework agent, KHÔNG cần Node/npm.
-# Service gọi thẳng HTTP API bằng httpx, và tự phục vụ trang web ở coach/web/.
-# Nhờ vậy image nhẹ và bạn nhìn thấy đúng thứ đi qua dây — kể cả số token.
+# CHU Y: file nay chi dung ASCII, khong dau tieng Viet.
+# pip doc file requirements bang locale cua he thong (cp1252 tren Windows),
+# KHONG phai UTF-8. Mot chu co dau o day la moi hoc vien Windows chet ngay o
+# buoc cai dat dau tien voi UnicodeDecodeError. Ghi chu tieng Viet de o README.
 #
-# Sau lần cài đầu tiên, GHIM version:
+# Khong co SDK cua nha cung cap, khong co framework agent, khong can Node/npm.
+# Service goi thang HTTP API bang httpx va tu phuc vu trang web o
+# ai_finance_coach/web/.
+#
+# Sau lan cai dau tien, ghim version:
 #     pip freeze | grep -Ei "fastapi|uvicorn|httpx|pydantic"
 
 fastapi

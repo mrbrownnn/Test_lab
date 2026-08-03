@@ -47,6 +47,28 @@ MAX_STEPS = int(os.getenv("MAX_STEPS", "4"))
 # ý nhất. Cắt ở tầng ứng dụng rẻ hơn nhiều so với trả tiền token cho việc đó.
 MAX_INPUT_CHARS = int(os.getenv("MAX_INPUT_CHARS", "4000"))
 
+# ─────────────────────────────────────────────────────────────────────────
+# Hội thoại nhiều lượt
+# ─────────────────────────────────────────────────────────────────────────
+# Số tin nhắn gần nhất gửi kèm mỗi request.
+#
+# Đây là tham số CHI PHÍ, không phải tham số chất lượng. Mỗi tin giữ lại là token
+# phải trả tiền ở MỌI lượt sau, không phải một lần — nên tăng nó lên gấp đôi là
+# tăng gấp đôi phần chi phí ngữ cảnh của cả phiên. 16 là chỗ đứng giữa: đủ nhớ
+# vài lượt qua lại, chưa đủ để hóa đơn phình.
+HISTORY_MAX_MESSAGES = int(os.getenv("HISTORY_MAX_MESSAGES", "16"))
+
+# Im lặng quá lâu thì coi như cuộc trò chuyện mới: xóa lịch sử và intent.
+#
+# Không có hạn này thì "xin chào" của ngày hôm sau vẫn bị dính vào kế hoạch trả
+# nợ của hôm trước. Có hạn quá ngắn thì người dùng đi pha cà phê về là mất ngữ
+# cảnh. 30 phút là quy ước phổ biến cho phiên web.
+SESSION_TIMEOUT_S = float(os.getenv("SESSION_TIMEOUT_S", "1800"))
+
+# Dưới ngưỡng này, router bị coi là "không chắc" và câu follow-up sẽ bám vào
+# intent trước thay vì rơi về trò chuyện chung.
+ROUTER_MIN_CONFIDENCE = float(os.getenv("ROUTER_MIN_CONFIDENCE", "0.6"))
+
 # Cloud tự gán PORT và KHÔNG cho chọn. Cố định 8000 là deploy fail ở Block 5.
 PORT = int(os.getenv("PORT", "8000"))
 

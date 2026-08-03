@@ -7,7 +7,7 @@ Việc của bạn **không phải** viết agent. Việc của bạn là biến
 trên máy tôi"* thành *"một địa chỉ công khai mà người khác dùng được, quan sát
 được, và không rớt request khi bạn deploy bản mới"*.
 
-Không framework agent, không SDK của nhà cung cấp. Service gọi thẳng HTTP API
+Không framework agent, không SDK. Service gọi thẳng HTTP API
 của Gemini hoặc OpenAI bằng `httpx` — đúng như một service AI chạy thật trên web,
 và bạn nhìn thấy chính xác thứ đi qua dây, kể cả số token.
 
@@ -29,8 +29,8 @@ Trình duyệt ──► POST /chat ──► router ──┬──► Budget a
 GET /healthz   GET /readyz   ←──  bạn viết
 ```
 
-Một câu hỏi của người dùng → **tối đa 4 lệnh gọi model tuần tự** → vài chục giây
-→ **tốn tiền thật**. HTTP chỉ trả về một con số: `200`.
+Với một module AI đa số sẽ hoạt động như sau: Một câu hỏi của người dùng → **gọi model tuần tự** → vài chục giây
+→ **tốn tiền**. HTTP chỉ trả về một con số: `200`.
 
 Cả buổi học này là về việc nhìn thấy những gì nằm bên trong con số đó, và giữ cho
 nó vẫn là `200` khi bạn deploy phiên bản mới.

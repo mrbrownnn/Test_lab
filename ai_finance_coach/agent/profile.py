@@ -17,35 +17,69 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from .categories import normalize_category
+from .money import dinh_dang
 
 DEFAULT_PROFILE: Dict[str, Any] = {
     "monthly_income": 0,
     "dependants": 0,
     "expenses": {},
     "debts": [],
+    # Mục tiêu tiết kiệm. Không có hai trường này thì "tôi muốn tiết kiệm 100
+    # triệu" chỉ sống trong lịch sử hội thoại — và biến mất khi lịch sử bị cắt
+    # bớt, đúng lúc người dùng hỏi "kế hoạch của tôi đâu".
+    "savings_goal": 0,
+    "goal_months": 0,
 }
 
 # session_id → {"profile": {...}, "budget": {...}, "savings": {...}, "debt": {...}}
 SESSIONS: Dict[str, Dict[str, Any]] = {}
 
 
-def get_session(session_id: str) -> Dict[str, Any]:
-    """Lấy phiên theo id, tạo mới nếu chưa có.
+def _phien_moi() -> Dict[str, Any]:
+    """Dựng một phiên trắng.
+
+    ``dict(...)`` chứ không gán thẳng ``DEFAULT_PROFILE``: gán thẳng thì mọi phiên
+    dùng chung MỘT dict, và người dùng A thấy nợ của người dùng B.
+    """
+    session: Dict[str, Any] = {
+        "profile": dict(DEFAULT_PROFILE),
+        "budget": None,
+        "savings": None,
+        "debt": None,
+        # ── hội thoại nhiều lượt ──
+        "history": [],      # [{"role": "user"|"assistant", "content": str}]
+        "intent": None,     # intent PHÂN TÍCH gần nhất, xem agent/conversation.py
+        "last_seen": None,  # mốc hoạt động cuối, để tính hết hạn
+    }
+    session["profile"]["expenses"] = {}
+    session["profile"]["debts"] = []
+    return session
+
+
+def get_session(session_id: str, bay_gio: Optional[float] = None) -> Dict[str, Any]:
+    """Lấy phiên theo id, tạo mới nếu chưa có hoặc đã hết hạn.
 
     Args:
         session_id: Mã phiên do client giữ trong localStorage.
+        bay_gio: Mốc thời gian để tính hết hạn. Mặc định là hiện tại; tham số này
+            tồn tại để test tua nhanh đồng hồ mà không phải chờ 30 phút thật.
 
     Returns:
-        dict có 4 khóa ``profile``, ``budget``, ``savings``, ``debt``. Ba khóa
-        sau bằng None cho tới khi analyst tương ứng chạy xong.
+        dict gồm ``profile``, ``budget``, ``savings``, ``debt``, ``history``,
+        ``intent``, ``last_seen``.
+
+    Lưu ý:
+        Phiên im lặng quá ``SESSION_TIMEOUT_S`` được dựng lại từ đầu — mất cả hồ
+        sơ, lịch sử lẫn intent. Đó là chủ ý: "xin chào" của hôm sau không nên bị
+        dính vào kế hoạch trả nợ của hôm trước.
     """
+    # Import tại chỗ: conversation.py cần settings, còn profile.py được nạp rất
+    # sớm trong chuỗi import của agent — vòng import sẽ hình thành nếu đưa lên đầu.
+    from .conversation import het_han
+
     session = SESSIONS.get(session_id)
-    if session is None:
-        # dict(...) chứ không gán thẳng DEFAULT_PROFILE: gán thẳng thì mọi phiên
-        # dùng chung MỘT dict, và người dùng A thấy nợ của người dùng B.
-        session = {"profile": dict(DEFAULT_PROFILE), "budget": None, "savings": None, "debt": None}
-        session["profile"]["expenses"] = {}
-        session["profile"]["debts"] = []
+    if session is None or het_han(session, bay_gio):
+        session = _phien_moi()
         SESSIONS[session_id] = session
     return session
 
@@ -55,6 +89,8 @@ def update_profile(
     *,
     monthly_income: Optional[float] = None,
     dependants: Optional[int] = None,
+    savings_goal: Optional[float] = None,
+    goal_months: Optional[int] = None,
     expenses: Optional[Dict[str, float]] = None,
     add_debts: Optional[List[dict]] = None,
     remove_debts: Optional[List[str]] = None,
@@ -89,11 +125,19 @@ def update_profile(
 
     if monthly_income is not None:
         profile["monthly_income"] = float(monthly_income)
-        changes.append(f"income=${float(monthly_income):,.0f}")
+        changes.append(f"income={dinh_dang(float(monthly_income))}")
 
     if dependants is not None:
         profile["dependants"] = int(dependants)
         changes.append(f"dependants={int(dependants)}")
+
+    if savings_goal is not None:
+        profile["savings_goal"] = float(savings_goal)
+        changes.append(f"savings_goal={dinh_dang(float(savings_goal))}")
+
+    if goal_months is not None:
+        profile["goal_months"] = int(goal_months)
+        changes.append(f"goal_months={int(goal_months)}")
 
     if expenses:
         merged = dict(profile.get("expenses") or {})
