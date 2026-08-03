@@ -1,0 +1,14 @@
+# BLOCK 2 — file này quyết định thứ KHÔNG được copy vào image.
+#
+# Bỏ sót .env  = GOOGLE_API_KEY nằm vĩnh viễn trong một layer của image.
+# Bỏ sót .git  = image phình thêm hàng chục MB lịch sử commit.
+#
+# Bổ sung đủ các mục còn thiếu — xem tests/test_block2_docker.py để biết yêu cầu.
+# Cẩn thận đừng ignore nhầm thứ image CẦN:
+#     ai_finance_coach/ (kể cả ai_finance_coach/web/index.html), requirements.txt
+#
+# Bẫy hay gặp: thêm dòng `*.html` hoặc `web/` cho "gọn" → image build thành công,
+# container chạy, /healthz xanh, nhưng mở trang chủ ra là 404. Test bắt được.
+
+.git
+.gitignore

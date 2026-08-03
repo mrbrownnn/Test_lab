@@ -1,0 +1,18 @@
+# Cài:  pip install -r requirements.txt
+#
+# KHÔNG có SDK của nhà cung cấp, KHÔNG có framework agent, KHÔNG cần Node/npm.
+# Service gọi thẳng HTTP API bằng httpx, và tự phục vụ trang web ở coach/web/.
+# Nhờ vậy image nhẹ và bạn nhìn thấy đúng thứ đi qua dây — kể cả số token.
+#
+# Sau lần cài đầu tiên, GHIM version:
+#     pip freeze | grep -Ei "fastapi|uvicorn|httpx|pydantic"
+
+fastapi
+uvicorn[standard]
+httpx
+pydantic
+python-dotenv
+
+# --- test ---
+pytest
+pytest-asyncio
