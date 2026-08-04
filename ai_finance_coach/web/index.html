@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Financial Coach</title>
 <!--
-  CHO SẴN — không cần sửa.
+  PROVIDED — no changes needed.
 
-  HTML/CSS/JS thuần, không build step, không CDN, không Node. Lý do: một service
-  deploy được phải tự phục vụ được giao diện của nó từ chính container đó. Thêm
-  một bước build frontend là thêm một thứ có thể hỏng khác nhau trên Windows,
-  macOS và Linux — mà buổi học này không nói về vấn đề đó.
+  Plain HTML/CSS/JS: no build step, no CDN, no Node. The reason: a deployable
+  service has to serve its own UI from its own container. Adding a frontend build
+  step adds one more thing that breaks differently on Windows, macOS and Linux —
+  and this lesson is not about that problem.
 -->
 <style>
   :root{--bg:#0f1115;--panel:#161a22;--line:#242a36;--fg:#e6e9ef;--dim:#8d97a8;--acc:#5b9cff}
@@ -72,8 +72,9 @@ const log = document.getElementById('log'), cards = document.getElementById('car
       send = document.getElementById('send'), dot = document.getElementById('dot'),
       meta = document.getElementById('meta');
 
-// session_id giữ ở localStorage: reload trang vẫn tiếp tục hội thoại cũ.
-// Nhưng nếu SERVER restart thì state mất sạch — đó là bài học của Block 5.
+// session_id lives in localStorage: reloading the page continues the same
+// conversation. But if the SERVER restarts, the state is gone — that is the
+// lesson of Block 5.
 let sid = localStorage.getItem('sid') || null;
 
 function add(text, cls){
@@ -93,11 +94,12 @@ function render(c){
   ).join('');
 }
 
-// Ba trạng thái khác nhau, đừng gộp thành hai.
-//   đỏ   = không gọi được server  → hỏng thật, đi sửa
-//   vàng = server SỐNG, readiness chưa xong → bình thường ở Block 0-2
-//   xanh = /readyz trả 200        → phần thưởng nhìn thấy được khi xong Block 3
-// Gộp vàng vào đỏ là thứ khiến học viên đi debug một service hoàn toàn khỏe mạnh.
+// Three distinct states — do not collapse them into two.
+//   red    = cannot reach the server        → genuinely broken, go fix it
+//   yellow = server ALIVE, readiness not done yet → normal during Blocks 0-2
+//   green  = /readyz returns 200            → the visible reward for finishing Block 3
+// Folding yellow into red is what sends students off debugging a perfectly
+// healthy service.
 async function ready(){
   let r;
   try{ r = await fetch('/readyz'); }
@@ -137,7 +139,7 @@ f.onsubmit = async e => {
     sid = j.session_id; localStorage.setItem('sid', sid);
     wait.textContent = j.reply || '(không có nội dung trả lời)';
     render(j.cards);
-    // X-Request-Id là sợi dây nối câu trả lời này với các dòng log ở server.
+    // X-Request-Id is the thread tying this answer to the server's log lines.
     const rid = r.headers.get('X-Request-Id');
     const steps = (j.steps||[]).map(s=>`${s.name}:${s.status}`).join(' → ') || '—';
     add(`${Math.round(performance.now()-t0)}ms · ${steps} · request_id=${rid||'?'}`, 'sys');

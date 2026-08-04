@@ -1,13 +1,14 @@
-"""BLOCK 2 — Container.   20 điểm, 7 mục.
+"""BLOCK 2 — Container.   20 points, 7 items.
 
-Test HÀNH VI của image, không phải regex trên Dockerfile: viết đúng chữ mà image
-chạy sai thì vẫn là sai. Mọi khẳng định dưới đây đều lấy từ image đã build.
+Tests the image's BEHAVIOUR, not regexes over the Dockerfile: writing the right
+words while the image behaves wrongly is still wrong. Every assertion below comes
+from the built image.
 
-Cả file tự SKIP khi máy không có Docker đang chạy — khi đó 20 điểm này thành
-điểm thưởng và 80 điểm còn lại được quy về thang 100. Cài Docker Desktop nhưng
-chưa bật cũng tính là không có: CLI vẫn tồn tại, mọi lệnh vẫn fail.
+The whole file SKIPs itself when Docker is not running — those 20 points then
+become bonus and the remaining 80 are scaled to 100. Docker Desktop installed but
+not started counts as absent too: the CLI is there, every command still fails.
 
-Build một lần, dùng lại cho tất cả test (fixture scope="session").
+Build once, reuse for every test (fixture scope="session").
 """
 
 from __future__ import annotations
@@ -25,9 +26,9 @@ pytestmark = needs_docker
 
 IMAGE = f"coach-test:{uuid.uuid4().hex[:8]}"
 
-# Ngưỡng dung lượng. python:3.11-slim + fastapi/uvicorn/httpx/pydantic ≈ 250MB.
-# Con số này phải ĐO rồi mới đặt — đặt theo cảm tính là cách nhanh nhất để cả lớp
-# rớt một test không ai sửa được.
+# Size threshold. python:3.11-slim + fastapi/uvicorn/httpx/pydantic ≈ 250MB.
+# This number has to be MEASURED before it is set — guessing it is the fastest way
+# to fail a whole class on a test nobody can fix.
 MAX_SIZE_MB = 450
 
 
@@ -48,7 +49,7 @@ def image():
 
 @pytest.fixture(scope="session")
 def container(image):
-    """Chạy container ở cổng 9001 để kiểm PORT có đọc từ biến môi trường không."""
+    """Run the container on port 9001 to check that PORT is read from the environment."""
     run = docker(
         "run", "-d", "--rm",
         "-e", "PORT=9001",
@@ -71,16 +72,17 @@ def test_21_build(image):
 
 
 @rubric("2.2", 3, "chạy bằng user thường, không phải root")
-def test_22_khong_chay_bang_root(image):
-    """Root trong container + một lỗ thoát container = root trên máy chủ."""
+def test_22_does_not_run_as_root(image):
+    """Root inside the container + one container escape = root on the host."""
     out = docker("run", "--rm", "--entrypoint", "id", image, "-u")
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() != "0", "container đang chạy bằng root — thiếu lệnh USER"
 
 
 @rubric("2.3", 3, "đọc cổng từ biến PORT")
-def test_23_ton_trong_bien_port(container):
-    """Railway gán PORT ngẫu nhiên. Cố định 8000 là deploy 'success' mà URL chết."""
+def test_23_respects_the_port_variable(container):
+    """Railway assigns a random PORT. Hardcoding 8000 is a 'successful' deploy with a
+    dead URL."""
     import httpx
 
     for _ in range(30):
@@ -95,8 +97,8 @@ def test_23_ton_trong_bien_port(container):
 
 @rubric("2.4", 3, "HEALTHCHECK có thật và báo healthy")
 def test_24_healthcheck(container):
-    """slim không có curl/wget. Viết `HEALTHCHECK CMD curl` thì container LUÔN
-    unhealthy và log không nói một chữ nào về nguyên nhân."""
+    """slim images have neither curl nor wget. Writing `HEALTHCHECK CMD curl` makes the
+    container ALWAYS unhealthy, and the logs say nothing about why."""
     for _ in range(60):
         out = docker("inspect", "--format", "{{json .State.Health}}", container)
         health = out.stdout.strip()
@@ -113,9 +115,10 @@ def test_24_healthcheck(container):
 
 
 @rubric("2.5", 3, "uvicorn là PID 1, nhận được SIGTERM")
-def test_25_thoat_sach_khi_nhan_sigterm(image):
-    """Thiếu `exec` trong CMD: uvicorn là con của sh, SIGTERM dừng ở sh, uvicorn
-    không bao giờ biết → Docker phải SIGKILL sau timeout → Block 3 và 5 vô nghĩa."""
+def test_25_exits_cleanly_on_sigterm(image):
+    """Without `exec` in CMD: uvicorn is a child of sh, SIGTERM stops at sh, uvicorn
+    never finds out → Docker has to SIGKILL after the timeout → Blocks 3 and 5 become
+    meaningless."""
     run = docker(
         "run", "-d",
         "-e", "MODEL_PROVIDER=gemini", "-e", "GOOGLE_API_KEY=fake", "-e", "DRAIN_DELAY_S=2",
@@ -139,9 +142,9 @@ def test_25_thoat_sach_khi_nhan_sigterm(image):
 
 
 @rubric("2.6", 2, "image không mang theo .env, .git")
-def test_26_khong_co_secret_trong_image(image):
-    """Secret đã nướng vào một layer là vĩnh viễn — xóa ở layer sau vẫn moi lại
-    được bằng `docker history`."""
+def test_26_no_secrets_in_the_image(image):
+    """A secret baked into a layer is permanent — deleting it in a later layer still
+    leaves it recoverable with `docker history`."""
     out = docker("run", "--rm", "--entrypoint", "ls", image, "-a", "/app")
     listing = out.stdout.split()
     assert ".env" not in listing, ".env nằm trong image — thêm vào .dockerignore"
@@ -150,7 +153,7 @@ def test_26_khong_co_secret_trong_image(image):
 
 
 @rubric("2.7", 2, f"dung lượng image dưới {MAX_SIZE_MB}MB")
-def test_27_dung_luong(image):
+def test_27_image_size(image):
     out = docker("image", "inspect", "--format", "{{.Size}}", image)
     size_mb = int(out.stdout.strip()) / 1_000_000
     assert size_mb < MAX_SIZE_MB, (

@@ -1,17 +1,17 @@
-"""Hạ tầng chấm điểm — CHO SẴN, không sửa.
+"""Grading infrastructure — PROVIDED, do not edit.
 
-Mỗi test gắn một nhãn rubric:
+Each test is tagged with a rubric item:
 
     @rubric("3.1", 5, "start_draining bật cờ và gọi lại handler cũ")
     def test_...():
 
-Một mục rubric có thể có NHIỀU test. Mục đó chỉ được điểm khi **tất cả** test
-của nó pass — làm đúng một nửa không phải là làm đúng.
+One rubric item may have SEVERAL tests. The item only scores when **all** of its
+tests pass — getting it half right is not getting it right.
 
-Chạy:
-    pytest                      chấm tất cả
-    pytest tests/test_block3_lifecycle.py    chấm riêng một block
-    pytest -q                   gọn hơn, bảng điểm vẫn in đầy đủ
+Run:
+    pytest                                   grade everything
+    pytest tests/test_block3_lifecycle.py    grade one block
+    pytest -q                                terser, the scoreboard still prints in full
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import subprocess
 
 import pytest
 
-# ── Các block và trần điểm ────────────────────────────────────────────────
+# ── Blocks and their point caps ───────────────────────────────────────────
 BLOCKS: dict[str, tuple[str, int]] = {
     "2": ("BLOCK 2 — Container", 20),
     "3": ("BLOCK 3 — Probe & drain", 25),
@@ -36,13 +36,13 @@ _ITEMS: dict[str, dict] = {}
 
 
 def rubric(item: str, points: int, desc: str):
-    """Gắn một test vào mục rubric. Nhiều test chung một item thì cộng điểm một lần."""
+    """Attach a test to a rubric item. Several tests on one item score it once."""
     return pytest.mark.rubric(item=item, points=points, desc=desc)
 
 
 def pytest_configure(config):
     config.addinivalue_line(
-        "markers", "rubric(item, points, desc): gắn test vào một mục của bảng điểm"
+        "markers", "rubric(item, points, desc): attach a test to a scoreboard item"
     )
 
 
@@ -63,14 +63,14 @@ def pytest_runtest_logreport(report):
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
-    """Đính thông tin rubric vào report để hook trên đọc được."""
+    """Attach the rubric info to the report so the hook above can read it."""
     outcome = yield
     report = outcome.get_result()
     mark = item.get_closest_marker("rubric")
     report.rubric_marker = [mark.kwargs] if mark else []
 
 
-# ── Bảng điểm cuối phiên ──────────────────────────────────────────────────
+# ── End-of-session scoreboard ─────────────────────────────────────────────
 def pytest_terminal_summary(terminalreporter):
     if not _ITEMS:
         return
@@ -91,8 +91,9 @@ def pytest_terminal_summary(terminalreporter):
         if not items:
             continue
 
-        # Mục bị skip không vào TỬ SỐ lẫn MẪU SỐ. Giữ nó ở mẫu số là bắt học viên
-        # mất điểm cho một test mà môi trường không cho phép chạy.
+        # A skipped item counts in neither the NUMERATOR nor the DENOMINATOR.
+        # Keeping it in the denominator would cost the student points for a test
+        # their environment could not run.
         active = {k: v for k, v in items.items() if v["results"] or not v["skips"]}
         earned = sum(v["points"] for v in active.values() if v["results"] and all(v["results"]))
         possible = sum(v["points"] for v in active.values())
@@ -102,8 +103,8 @@ def pytest_terminal_summary(terminalreporter):
             write(f"  {title:<44} SKIP  (bỏ qua, tính điểm thưởng)")
             bonus_possible += cap
         else:
-            ghi_chu = "" if possible == cap else f"   (bỏ qua {cap - possible}đ)"
-            write(f"  {title:<44} {earned:>3}/{possible}{ghi_chu}")
+            note = "" if possible == cap else f"   (bỏ qua {cap - possible}đ)"
+            write(f"  {title:<44} {earned:>3}/{possible}{note}")
             earned_total += earned
             possible_total += possible
 
@@ -134,13 +135,13 @@ def pytest_terminal_summary(terminalreporter):
     write("")
 
 
-# ── Điều kiện môi trường ──────────────────────────────────────────────────
+# ── Environment prerequisites ─────────────────────────────────────────────
 def _docker_ready() -> bool:
-    """Docker chỉ dùng được khi CÓ CLI **và** daemon đang chạy.
+    """Docker is only usable when the CLI EXISTS **and** the daemon is running.
 
-    Kiểm mỗi `shutil.which("docker")` là chưa đủ: máy cài Docker Desktop nhưng
-    chưa bật thì CLI vẫn có, mọi lệnh vẫn fail. Đó là trạng thái phổ biến nhất
-    trong phòng máy.
+    Checking `shutil.which("docker")` alone is not enough: a machine with Docker
+    Desktop installed but not started still has the CLI, and every command still
+    fails. That is the most common state in a computer lab.
     """
     if not shutil.which("docker"):
         return False

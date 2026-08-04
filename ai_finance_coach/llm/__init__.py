@@ -1,11 +1,11 @@
-"""Tầng gọi model — KHÔNG SỬA.
+"""Model-call layer — DO NOT EDIT.
 
-    base.py     hợp đồng chung: LLMResult, LLMClient, LLMError
-    gemini.py   HTTP client cho Google Gemini
-    openai.py   HTTP client cho OpenAI
+    base.py     the shared contract: LLMResult, LLMClient, LLMError
+    gemini.py   HTTP client for Google Gemini
+    openai.py   HTTP client for OpenAI
 
-Không có SDK của nhà cung cấp, không có framework agent. Chỉ `httpx` và JSON —
-đúng như một service AI chạy thật trên web.
+No vendor SDK, no agent framework. Just `httpx` and JSON — exactly like a real
+AI service running on the web.
 """
 
 from __future__ import annotations
@@ -20,11 +20,11 @@ _client: Optional[LLMClient] = None
 
 
 def get_client() -> LLMClient:
-    """Một client dùng chung cho cả process.
+    """One client shared by the whole process.
 
-    Dùng lại một ``httpx.AsyncClient`` là dùng lại connection pool: tránh bắt tay
-    TLS lại từ đầu cho từng lệnh gọi. Với service gọi model vài lần mỗi request,
-    đó là hàng trăm mili-giây mỗi lượt.
+    Reusing a single ``httpx.AsyncClient`` means reusing the connection pool:
+    no fresh TLS handshake per call. For a service that calls the model several
+    times per request, that is hundreds of milliseconds a turn.
     """
     global _client
     if _client is None:
@@ -37,16 +37,16 @@ def get_client() -> LLMClient:
 
             _client = GeminiClient()
         else:
-            # Fail ngay lúc khởi động là cố ý: sai cấu hình phải lộ ra ở lần
-            # deploy, không phải ở request đầu tiên của người dùng.
+            # Failing at startup is deliberate: a misconfiguration must surface
+            # at deploy time, not on the first user request.
             raise ValueError(
-                f"MODEL_PROVIDER={MODEL_PROVIDER!r} không hợp lệ. Chọn 'gemini' hoặc 'openai'."
+                f"MODEL_PROVIDER={MODEL_PROVIDER!r} is invalid. Pick 'gemini' or 'openai'."
             )
     return _client
 
 
 async def close_client() -> None:
-    """Đóng connection pool lúc tắt — gọi trong lifespan."""
+    """Close the connection pool on shutdown — called from the lifespan."""
     global _client
     if _client is not None:
         await _client.aclose()

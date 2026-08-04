@@ -1,15 +1,15 @@
-"""Logic agent — KHÔNG SỬA — không có TODO nào ở đây.
+"""Agent logic — DO NOT EDIT — there is no TODO in here.
 
-    orchestrator.py  vòng chạy một lượt: router → analyst(s)
-    prompts.py       4 prompt
-    schemas.py       schema đầu ra (pydantic) — cũng là thứ nhồi vào prompt
-    profile.py       hồ sơ tài chính + kho phiên trong RAM
-    categories.py    chuẩn hóa category chi tiêu
+    orchestrator.py  one turn end to end: router → analyst(s)
+    prompts.py       4 prompts
+    schemas.py       output schemas (pydantic) — also what gets fed into the prompt
+    profile.py       financial profile + in-memory session store
+    categories.py    spending-category normalisation
 
-Không framework agent, không SDK của nhà cung cấp. Việc gọi model nằm ở
-`ai_finance_coach/llm/`, và cả tầng này chỉ khoảng 300 dòng Python đọc được từ đầu đến cuối.
+No agent framework, no vendor SDK. Model calls live in `ai_finance_coach/llm/`,
+and this whole layer is about 300 lines of Python you can read top to bottom.
 
-Bạn không sửa thư mục này. Bạn ĐO nó — xem `ai_finance_coach/observability/`.
+You do not edit this directory. You MEASURE it — see `ai_finance_coach/observability/`.
 """
 
 from .orchestrator import run_turn

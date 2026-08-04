@@ -1,32 +1,34 @@
-"""Lịch sử hội thoại, intent đang hoạt động và hạn phiên — KHÔNG SỬA.
+"""Conversation history, active intent and session expiry — DO NOT EDIT.
 
-Không có tầng này thì mỗi request là một cuộc đời riêng: người dùng nói "ok" và
-service không biết "ok" cái gì, nên router rơi về trò chuyện chung và hỏi lại từ
-đầu. Đó là lỗi khó chịu nhất của một chatbot, vì nó không sinh ra exception nào.
+Without this layer every request is its own separate life: the user says "ok"
+and the service has no idea what "ok" refers to, so the router falls back to
+small talk and starts over. That is the most annoying failure mode a chatbot
+has, because it raises no exception.
 
-BA THỨ ĐƯỢC GIỮ LẠI GIỮA CÁC LƯỢT
+THREE THINGS CARRIED BETWEEN TURNS
 
-    history   danh sách lượt nói, cắt còn N tin gần nhất
-    intent    intent PHÂN TÍCH gần nhất, để câu follow-up bám vào
-    last_seen mốc thời gian, để hết hạn thì bắt đầu lại
+    history   list of turns, trimmed to the N most recent messages
+    intent    the most recent ANALYSIS intent, for follow-ups to attach to
+    last_seen timestamp, so an expired session starts fresh
 
-VÌ SAO `intent` CHỈ GHI NHỚ INTENT PHÂN TÍCH
+WHY `intent` ONLY REMEMBERS ANALYSIS INTENTS
 
-Nếu lưu mọi action thì luồng này hỏng::
+If every action were stored, this flow would break::
 
     "Tôi muốn tiết kiệm 100 triệu"  → savings          intent = savings
     "Lương 10 triệu"                → update_profile   intent = update_profile  ✗
-    "Tiếp đi"                       → bám vào update_profile → vô nghĩa
+    "Tiếp đi"                       → attaches to update_profile → meaningless
 
-Khai báo một dữ kiện tài chính không phải là đổi chủ đề. Nên `update_profile` và
-`reply` không ghi đè intent — chỉ ``budget``/``savings``/``debt``/``full`` mới.
+Stating a financial fact is not a change of topic. So `update_profile` and
+`reply` do not overwrite the intent — only ``budget``/``savings``/``debt``/``full``
+do.
 
-LỊCH SỬ LÀ DỮ LIỆU KHÔNG ĐÁNG TIN
+HISTORY IS UNTRUSTED DATA
 
-Mỗi tin nhắn cũ là chuỗi do người dùng viết, và nó được nạp LẠI vào prompt ở mọi
-lượt sau. Một payload gieo ở lượt 1 sẽ được đọc lại ở lượt 2, 3, 4... nên lịch sử
-phải đi qua đúng quy trình như tin nhắn mới: làm sạch, quét, bọc hàng rào.
-Xem ``render()`` bên dưới.
+Every old message is a string the user wrote, and it is loaded BACK into the
+prompt on every later turn. A payload planted on turn 1 gets read again on turns
+2, 3, 4... so history must go through the same pipeline as a fresh message:
+clean, scan, fence. See ``render()`` below.
 """
 
 from __future__ import annotations
@@ -37,18 +39,19 @@ from typing import Any, Optional
 from ai_finance_coach import security as sec
 from ai_finance_coach.settings import HISTORY_MAX_MESSAGES, SESSION_TIMEOUT_S
 
-# Chỉ những intent này mới được ghi nhớ và bám vào ở lượt sau.
+# Only these intents are remembered and attached to on a later turn.
 ANALYSIS_INTENTS = frozenset({"budget", "savings", "debt", "full"})
 
-# Câu follow-up: người dùng bảo "nói tiếp" chứ không đổi chủ đề.
-# Chỉ khớp TOÀN BỘ câu, và chỉ với câu ngắn — "ok" là follow-up, còn
-# "ok vậy giờ tôi muốn xem kế hoạch trả nợ" là một yêu cầu mới.
+# Follow-up phrases: the user is saying "keep going", not changing topic.
+# Matched against the WHOLE sentence, and only for short ones — "ok" is a
+# follow-up, while "ok vậy giờ tôi muốn xem kế hoạch trả nợ" is a new request.
 _FOLLOW_UP = frozenset({
     "ok", "oke", "okie", "okay", "k", "uk", "um", "ừ", "ừm", "uh",
     "vâng", "dạ", "đúng", "đúng rồi", "chuẩn", "được", "được rồi",
-    # Trả lời CÓ cho một câu hỏi đóng của bot ("Bạn có muốn tôi... không?").
-    # Thiếu nhóm này thì bot hỏi xong, người dùng đáp "có", và bot quay về
-    # trò chuyện chung — đúng lỗi khó chịu nhất mà cả tầng này sinh ra để tránh.
+    # Answering YES to a closed question from the bot ("Bạn có muốn tôi... không?").
+    # Without this group the bot asks, the user answers "có", and the bot falls
+    # back to small talk — precisely the annoying failure this layer exists to
+    # prevent.
     "có", "có chứ", "có nhé", "có ạ", "ừ có", "vâng có", "dạ có",
     "muốn", "muốn chứ", "đồng ý", "làm ơn", "cần", "cần chứ",
     "tiếp", "tiếp đi", "tiếp tục", "tiếp nào", "nói tiếp", "nói tiếp đi",
@@ -63,14 +66,15 @@ _FOLLOW_UP = frozenset({
     "continue", "go on", "next", "more", "tell me more", "yes", "yeah", "sure",
 })
 
-# Câu KHÉP LẠI, không phải câu xin thêm.
+# CLOSING phrases — not a request for more.
 #
-# Spec ban đầu xếp "cảm ơn" vào follow-up. Làm đúng vậy thì một lời cảm ơn sẽ
-# chạy lại full analysis — 4 lệnh gọi model, vài chục giây chờ, tiền thật — để
-# trả lời một người đang định đóng máy.
+# The original spec filed "thank you" under follow-ups. Doing that means a thank
+# you re-runs the full analysis — 4 model calls, tens of seconds of waiting, real
+# money — to answer somebody who is about to close the laptop.
 #
-# Nên tách thành nhóm thứ ba: KHÔNG reset hội thoại, KHÔNG đổi intent (để họ nói
-# tiếp thì vẫn bám đúng chủ đề), nhưng cũng KHÔNG chạy lại analyst.
+# So they form a third group: do NOT reset the conversation, do NOT change the
+# intent (so if they do keep talking we stay on topic), but do NOT re-run the
+# analysts either.
 _ACKNOWLEDGEMENT = frozenset({
     "cảm ơn", "cám ơn", "cảm ơn bạn", "cám ơn bạn", "cảm ơn nhé", "cám ơn nhé",
     "cảm ơn nhiều", "cám ơn nhiều", "thanks", "thank you", "thank u", "tks", "ty",
@@ -78,166 +82,167 @@ _ACKNOWLEDGEMENT = frozenset({
     "hiểu rồi", "rõ rồi", "biết rồi",
 })
 
-_DAU_CAU = " \t.!?,;:…"
+_PUNCTUATION = " \t.!?,;:…"
 
 
-def _chuan_hoa_cau(text: str) -> str:
-    """Đưa câu về dạng so khớp: chuẩn hóa unicode, thường hóa, bỏ dấu câu."""
-    return sec.normalize(text or "").lower().strip(_DAU_CAU)
+def _normalize_sentence(text: str) -> str:
+    """Fold a sentence into matching form: normalise unicode, lowercase, strip punctuation."""
+    return sec.normalize(text or "").lower().strip(_PUNCTUATION)
 
 
-def la_follow_up(text: str) -> bool:
-    """Câu này có phải kiểu "nói tiếp đi" không?
+def is_follow_up(text: str) -> bool:
+    """Is this a "keep going" kind of message?
 
     Args:
-        text: Tin nhắn thô của người dùng.
+        text: The user's raw message.
 
     Returns:
-        True nếu là câu follow-up ngắn, không mang thông tin mới.
+        True if it is a short follow-up that carries no new information.
 
     Examples:
-        >>> la_follow_up("Ok")
+        >>> is_follow_up("Ok")
         True
-        >>> la_follow_up("bạn giúp tôi đi")
+        >>> is_follow_up("bạn giúp tôi đi")
         True
-        >>> la_follow_up("ok giờ tôi muốn xem kế hoạch trả nợ")
+        >>> is_follow_up("ok giờ tôi muốn xem kế hoạch trả nợ")
         False
     """
-    cau = _chuan_hoa_cau(text)
-    # Câu dài mang thông tin mới, kể cả khi mở đầu bằng "ok".
-    if not cau or len(cau) > 40:
+    sentence = _normalize_sentence(text)
+    # A long sentence carries new information, even when it opens with "ok".
+    if not sentence or len(sentence) > 40:
         return False
-    # Lời cảm ơn không phải lời xin thêm — xem la_acknowledgement().
-    if cau in _ACKNOWLEDGEMENT:
+    # A thank you is not a request for more — see is_acknowledgement().
+    if sentence in _ACKNOWLEDGEMENT:
         return False
-    return cau in _FOLLOW_UP
+    return sentence in _FOLLOW_UP
 
 
-def la_acknowledgement(text: str) -> bool:
-    """Câu này là khép lại lịch sự chứ không phải xin thêm?
+def is_acknowledgement(text: str) -> bool:
+    """Is this a polite close rather than a request for more?
 
     Args:
-        text: Tin nhắn thô của người dùng.
+        text: The user's raw message.
 
     Returns:
-        True với "cảm ơn", "hay quá", "hiểu rồi"...
+        True for "cảm ơn", "hay quá", "hiểu rồi"...
 
     Examples:
-        >>> la_acknowledgement("Cảm ơn bạn")
+        >>> is_acknowledgement("Cảm ơn bạn")
         True
-        >>> la_acknowledgement("tiếp đi")
+        >>> is_acknowledgement("tiếp đi")
         False
     """
-    cau = _chuan_hoa_cau(text)
-    if not cau or len(cau) > 40:
+    sentence = _normalize_sentence(text)
+    if not sentence or len(sentence) > 40:
         return False
-    return cau in _ACKNOWLEDGEMENT
+    return sentence in _ACKNOWLEDGEMENT
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Vòng đời phiên
+# Session lifecycle
 # ─────────────────────────────────────────────────────────────────────────
-def het_han(session: dict, bay_gio: Optional[float] = None) -> bool:
-    """Phiên đã im lặng quá lâu chưa?
+def is_expired(session: dict, now: Optional[float] = None) -> bool:
+    """Has the session been silent for too long?
 
     Args:
-        session: Dict phiên, cần có khóa ``last_seen``.
-        bay_gio: Mốc thời gian để so, mặc định ``time.time()``. Tham số này tồn
-            tại để test tua nhanh đồng hồ mà không phải chờ 30 phút thật.
+        session: The session dict; needs a ``last_seen`` key.
+        now: The timestamp to compare against, defaults to ``time.time()``. This
+            parameter exists so tests can fast-forward the clock instead of
+            waiting 30 real minutes.
 
     Returns:
-        True nếu khoảng lặng vượt ``SESSION_TIMEOUT_S``.
+        True if the silence exceeded ``SESSION_TIMEOUT_S``.
     """
-    truoc = session.get("last_seen")
-    if not truoc:
+    last = session.get("last_seen")
+    if not last:
         return False
-    return (bay_gio if bay_gio is not None else time.time()) - truoc > SESSION_TIMEOUT_S
+    return (now if now is not None else time.time()) - last > SESSION_TIMEOUT_S
 
 
-def cham_moc(session: dict, bay_gio: Optional[float] = None) -> None:
-    """Đánh dấu phiên vừa có hoạt động."""
-    session["last_seen"] = bay_gio if bay_gio is not None else time.time()
+def touch(session: dict, now: Optional[float] = None) -> None:
+    """Mark the session as just having had activity."""
+    session["last_seen"] = now if now is not None else time.time()
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Lịch sử
+# History
 # ─────────────────────────────────────────────────────────────────────────
-def ghi_nho(session: dict, vai: str, noi_dung: str) -> None:
-    """Thêm một lượt nói vào lịch sử, cắt bớt phần cũ nhất nếu vượt trần.
+def remember(session: dict, role: str, content: str) -> None:
+    """Append one turn to the history, trimming the oldest once over the cap.
 
     Args:
-        session: Dict phiên.
-        vai: ``"user"`` hoặc ``"assistant"``.
-        noi_dung: Nội dung tin nhắn.
+        session: The session dict.
+        role: ``"user"`` or ``"assistant"``.
+        content: The message content.
 
-    Lưu ý:
-        Cắt từ ĐẦU danh sách. Tin cũ nhất bị bỏ trước, vì ngữ cảnh gần luôn quan
-        trọng hơn ngữ cảnh xa — và vì mỗi tin giữ lại là token phải trả tiền ở
-        MỌI lượt sau, không phải một lần.
+    Note:
+        Trim from the FRONT. The oldest message goes first, because recent
+        context always beats distant context — and because every message kept is
+        tokens paid for on EVERY later turn, not once.
     """
-    if not noi_dung:
+    if not content:
         return
-    lich_su: list[dict[str, Any]] = session.setdefault("history", [])
-    lich_su.append({"role": vai, "content": noi_dung})
-    if len(lich_su) > HISTORY_MAX_MESSAGES:
-        del lich_su[: len(lich_su) - HISTORY_MAX_MESSAGES]
+    history: list[dict[str, Any]] = session.setdefault("history", [])
+    history.append({"role": role, "content": content})
+    if len(history) > HISTORY_MAX_MESSAGES:
+        del history[: len(history) - HISTORY_MAX_MESSAGES]
 
 
-def gan_day(session: dict, gioi_han: Optional[int] = None) -> list[dict[str, Any]]:
-    """Lấy các lượt nói gần nhất.
+def recent(session: dict, limit: Optional[int] = None) -> list[dict[str, Any]]:
+    """Return the most recent turns.
 
     Args:
-        session: Dict phiên.
-        gioi_han: Số tin tối đa. Mặc định ``HISTORY_MAX_MESSAGES``.
+        session: The session dict.
+        limit: Maximum number of messages. Defaults to ``HISTORY_MAX_MESSAGES``.
 
     Returns:
-        Danh sách ``{"role", "content"}``, cũ trước mới sau.
+        A list of ``{"role", "content"}``, oldest first.
     """
-    lich_su = session.get("history") or []
-    n = gioi_han or HISTORY_MAX_MESSAGES
-    return lich_su[-n:]
+    history = session.get("history") or []
+    n = limit or HISTORY_MAX_MESSAGES
+    return history[-n:]
 
 
 def render(session: dict, nonce: str) -> str:
-    """Dựng khối lịch sử để nhồi vào prompt của router.
+    """Build the history block that goes into the router prompt.
 
     Args:
-        session: Dict phiên.
-        nonce: Chuỗi ngẫu nhiên của lượt này, dùng làm hàng rào.
+        session: The session dict.
+        nonce: This turn's random string, used as the fence.
 
     Returns:
-        Khối text đã bọc hàng rào, hoặc chuỗi rỗng nếu chưa có lịch sử.
+        The fenced text block, or an empty string when there is no history yet.
 
-    Lưu ý:
-        Mỗi dòng đi qua ``sanitize`` rồi mới ghép, và cả khối nằm trong hàng rào
-        nonce. Lịch sử là chỗ payload sống dai nhất — gieo một lần, được đọc lại
-        ở mọi lượt sau — nên nó phải được xử lý chặt hơn tin nhắn mới, không phải
-        lỏng hơn.
+    Note:
+        Every line goes through ``sanitize`` before being joined, and the whole
+        block sits inside the nonce fence. History is where a payload survives
+        longest — planted once, re-read on every later turn — so it has to be
+        handled more strictly than a fresh message, not more loosely.
     """
-    lich_su = gan_day(session)
-    if not lich_su:
+    history = recent(session)
+    if not history:
         return ""
 
-    dong = []
-    for m in lich_su:
-        noi_dung, _ = sec.clean(str(m.get("content", "")), limit=600)
-        dong.append(f"{m.get('role', '?')}: {noi_dung}")
+    lines = []
+    for m in history:
+        content, _ = sec.clean(str(m.get("content", "")), limit=600)
+        lines.append(f"{m.get('role', '?')}: {content}")
 
-    khoi = "\n".join(dong)
-    sec.scan_and_log(sec.normalize(khoi), source="conversation_history")
-    return sec.wrap("conversation_history", khoi, nonce)
+    block = "\n".join(lines)
+    sec.scan_and_log(sec.normalize(block), source="conversation_history")
+    return sec.wrap("conversation_history", block, nonce)
 
 
 # ─────────────────────────────────────────────────────────────────────────
 # Intent
 # ─────────────────────────────────────────────────────────────────────────
-def ghi_nho_intent(session: dict, action: str) -> None:
-    """Cập nhật intent đang hoạt động, chỉ khi đó là intent phân tích."""
+def remember_intent(session: dict, action: str) -> None:
+    """Update the active intent, but only when it is an analysis intent."""
     if action in ANALYSIS_INTENTS:
         session["intent"] = action
 
 
-def intent_hien_tai(session: dict) -> Optional[str]:
-    """Intent phân tích gần nhất, hoặc None nếu chưa có."""
+def current_intent(session: dict) -> Optional[str]:
+    """The most recent analysis intent, or None if there is none."""
     intent = session.get("intent")
     return intent if intent in ANALYSIS_INTENTS else None

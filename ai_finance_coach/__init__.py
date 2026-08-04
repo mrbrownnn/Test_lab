@@ -1,11 +1,11 @@
-"""AI Financial Coach — service AI chạy trên web.
+"""AI Financial Coach — an AI service that runs on the web.
 
-    settings.py     cấu hình 12-factor, đọc hết từ biến môi trường
-    main.py         ráp FastAPI: router + middleware + lifespan
-    llm/            gọi thẳng HTTP API của Gemini / OpenAI
-    agent/          orchestrator + prompt + schema   — KHÔNG SỬA
-    api/            endpoint HTTP                    — health.py: Block 3
-    observability/  log, cost, redact                — Block 4
-    runtime/        graceful shutdown                — Block 3
-    web/            trang chat tĩnh
+    settings.py     12-factor config, read entirely from environment variables
+    main.py         FastAPI wiring: router + middleware + lifespan
+    llm/            direct HTTP calls to the Gemini / OpenAI APIs
+    agent/          orchestrator + prompts + schemas   — DO NOT EDIT
+    api/            HTTP endpoints                     — health.py: Block 3
+    observability/  logging, cost, redaction           — Block 4
+    runtime/        graceful shutdown                  — Block 3
+    web/            static chat page
 """

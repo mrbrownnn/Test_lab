@@ -1,8 +1,9 @@
-"""Chuẩn hóa category chi tiêu — KHÔNG SỬA.
+"""Spending-category normalisation — DO NOT EDIT.
 
-Nguyên tắc: **đầu ra của LLM là đầu vào không tin được.** Model trả về text tự
-do — "Rent", "rent ", "RENT", "personal care" là bốn chuỗi khác nhau. Không
-chuẩn hóa thì một người có 4 dòng tiền nhà trong hồ sơ.
+Principle: **LLM output is untrusted input.** The model returns free-form text —
+"Rent", "rent ", "RENT", "personal care" are four different strings. Without
+normalisation one person ends up with four separate housing lines in their
+profile.
 """
 
 from __future__ import annotations
@@ -35,16 +36,16 @@ EXPENSE_ALIASES: Dict[str, str] = {
 
 
 def normalize_category(key: str) -> str:
-    """Đưa một key chi tiêu tự do về đúng một category chuẩn.
+    """Fold a free-form expense key onto exactly one canonical category.
 
     Args:
-        key: Nhãn category do model sinh ra, dạng bất kỳ — có thể lẫn hoa
-            thường, khoảng trắng thừa, gạch ngang, hoặc rỗng.
+        key: The category label the model produced, in any shape — mixed case,
+            stray whitespace, hyphens, or empty.
 
     Returns:
-        Một giá trị trong ``CANONICAL_EXPENSE_CATEGORIES``. Không nhận ra thì
-        trả ``"Other"`` chứ không ném lỗi: một khoản chi xếp nhầm nhóm vẫn tốt
-        hơn một request 500.
+        One of ``CANONICAL_EXPENSE_CATEGORIES``. Unrecognised input returns
+        ``"Other"`` rather than raising: one expense filed under the wrong group
+        is still better than a 500.
 
     Examples:
         >>> normalize_category("Rent")
@@ -59,8 +60,8 @@ def normalize_category(key: str) -> str:
     cleaned = key.strip().replace("-", "_").replace(" ", "_").lower()
     if cleaned in EXPENSE_ALIASES:
         return EXPENSE_ALIASES[cleaned]
-    # Model đôi khi trả nhãn chuẩn nhưng sai hoa/thường — prompt là lời đề nghị,
-    # không phải ràng buộc.
+    # The model sometimes returns a canonical label with the wrong casing —
+    # a prompt is a request, not a constraint.
     for canonical in CANONICAL_EXPENSE_CATEGORIES:
         if cleaned == canonical.lower():
             return canonical

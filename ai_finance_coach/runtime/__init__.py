@@ -1,1 +1,1 @@
-"""Vòng đời process — Block 3."""
+"""Process lifecycle — Block 3."""

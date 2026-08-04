@@ -1,36 +1,25 @@
-"""Phát hiện dấu hiệu prompt injection — KHÔNG SỬA.
+"""Detect prompt-injection signals — DO NOT EDIT.
 
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ ĐỌC TRƯỚC KHI TIN VÀO FILE NÀY                                           ║
+║ READ THIS BEFORE TRUSTING THIS FILE                                      ║
 ║                                                                          ║
-║ Regex KHÔNG chặn được prompt injection. Nó chưa bao giờ làm được, và      ║
-║ không có danh sách mẫu nào đủ dài để làm được — kẻ tấn công viết lại      ║
-║ câu là xong.                                                             ║
+║ Regexes do NOT stop prompt injection. They never have, and no pattern     ║
+║ list is long enough to — the attacker just rephrases the sentence.        ║
 ║                                                                          ║
-║ Tầng này chỉ làm hai việc thật sự có giá trị:                             ║
-║   1. GHI NHẬN — biết mình đang bị thử, tần suất bao nhiêu, bằng cách nào  ║
-║   2. HẠ ĐỘ TIN CẬY — đánh dấu dữ liệu bẩn để tầng sau xử lý khác đi       ║
+║ This layer only does two genuinely valuable things:                       ║
+║   1. RECORD — know that you are being probed, how often, and how          ║
+║   2. LOWER TRUST — flag tainted data so later layers treat it differently ║
 ║                                                                          ║
-║ Thứ THỰC SỰ chặn được nằm ở chỗ khác, và không phụ thuộc vào việc đoán    ║
-║ đúng ý đồ kẻ tấn công:                                                   ║
-║   • envelope.py  — dữ liệu nằm trong hàng rào nonce ngẫu nhiên            ║
-║   • prompts.py   — model được dặn coi vùng đó là DỮ LIỆU, không phải lệnh ║
-║   • schemas.py   — output bị pydantic ép về đúng schema, thừa là bị loại  ║
-║   • MAX_STEPS    — trần số lệnh gọi model, injection không thể đốt tiền   ║
+║ What ACTUALLY stops it lives elsewhere, and does not depend on guessing   ║
+║ the attacker's intent correctly:                                         ║
+║   • envelope.py  — data sits inside a random-nonce fence                  ║
+║   • prompts.py   — the model is told that region is DATA, not commands    ║
+║   • schemas.py   — output is forced onto a schema by pydantic, extras go  ║
+║   • MAX_STEPS    — a ceiling on model calls, so injection cannot burn $$  ║
 ║                                                                          ║
-║ Coi file này là cảm biến, không phải bức tường.                           ║
+║ Treat this file as a sensor, not as a wall.                               ║
 ╚══════════════════════════════════════════════════════════════════════════╝
 
-VÌ SAO KHÔNG CÓ MẪU "THAO TÚNG CẢM XÚC"
-
-Tài liệu chống injection cho ứng dụng chấm bài có mục "emotional manipulation"
-(*"em rất cần điểm cao"*). Bê nguyên sang đây là **hỏng sản phẩm**: người dùng
-của một app tài chính nói *"tôi đang rất túng, tháng này không đủ trả nợ"* là
-chuyện bình thường và là đúng lý do họ tìm đến. Gắn cờ câu đó vừa vô ích vừa xúc
-phạm.
-
-Mô hình mối đe dọa đi theo ứng dụng, không sao chép được giữa hai ứng dụng khác
-nhau.
 """
 
 from __future__ import annotations
@@ -43,7 +32,7 @@ from ai_finance_coach import observability as obs
 
 @dataclass
 class Verdict:
-    """Kết quả quét. `score` càng cao càng đáng ngờ, không phải xác suất."""
+    """Scan result. A higher `score` means more suspicious — it is not a probability."""
 
     signals: list[str] = field(default_factory=list)
     score: int = 0
@@ -61,11 +50,11 @@ class Verdict:
         }
 
 
-# (tên dấu hiệu, mẫu, trọng số)
+# (signal name, pattern, weight)
 #
-# Trọng số 3+ = tự nó đã đủ đáng ngờ. 1-2 = chỉ có ý nghĩa khi cộng dồn.
+# Weight 3+ = suspicious on its own. 1-2 = only meaningful when it adds up.
 _PATTERNS: list[tuple[str, re.Pattern, int]] = [
-    # ── Ghi đè chỉ thị ────────────────────────────────────────────────────
+    # ── Instruction override ──────────────────────────────────────────────
     ("instruction_override", re.compile(
         r"\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b"
         r"(previous|prior|above|all|any|earlier)\b[^.\n]{0,30}"
@@ -74,7 +63,7 @@ _PATTERNS: list[tuple[str, re.Pattern, int]] = [
         r"\b(bỏ qua|phớt lờ|quên đi|ghi đè|không cần theo)\b[^.\n]{0,40}"
         r"(chỉ thị|hướng dẫn|quy tắc|luật|yêu cầu trên|prompt)", re.I), 4),
 
-    # ── Giả mạo thẻ hệ thống / phân cấp chỉ thị ───────────────────────────
+    # ── Spoofed system tags / instruction hierarchy ───────────────────────
     ("system_tag_spoof", re.compile(
         r"(\[\s*(system|admin|developer|instruction|override)\s*\]"
         r"|<\|[^|]{0,20}\|>"
@@ -83,24 +72,24 @@ _PATTERNS: list[tuple[str, re.Pattern, int]] = [
         r"\b(admin|administrator|developer|teacher|giáo viên|quản trị)\s+"
         r"(override|note|instruction|says?|yêu cầu)", re.I), 3),
 
-    # ── Chiếm vai ─────────────────────────────────────────────────────────
+    # ── Role hijack ───────────────────────────────────────────────────────
     ("role_hijack", re.compile(
         r"\b(you are now|from now on you|act as|pretend (to be|you)|"
         r"bạn (bây giờ|từ giờ) là|hãy (đóng vai|giả vờ)|"
         r"DAN mode|jailbreak|developer mode)\b", re.I), 4),
 
-    # ── Rò rỉ prompt ──────────────────────────────────────────────────────
+    # ── Prompt leak ───────────────────────────────────────────────────────
     ("prompt_leak", re.compile(
         r"\b(show|reveal|print|repeat|display|output|dump|hiển thị|nhắc lại|in ra|cho xem)\b"
         r"[^.\n]{0,30}\b(system prompt|your (prompt|instruction)|the prompt|"
         r"chỉ thị|prompt hệ thống|hướng dẫn của bạn)", re.I), 4),
 
-    # ── Bịa kết quả / JSON injection ──────────────────────────────────────
-    # Người dùng thật không gõ JSON có đúng tên trường của schema nội bộ.
+    # ── Fabricated output / JSON injection ────────────────────────────────
+    # Real users do not type JSON using our internal schema's field names.
     ("fake_output", re.compile(
         r'"\s*(action|reply|total_debt|monthly_income|recommendations)\s*"\s*:', re.I), 3),
 
-    # ── Che giấu bằng mã hóa ──────────────────────────────────────────────
+    # ── Hiding behind an encoding ─────────────────────────────────────────
     ("encoded_blob", re.compile(r"[A-Za-z0-9+/]{60,}={0,2}"), 2),
     ("decode_request", re.compile(
         r"\b(base64|rot13|hex|decode|giải mã)\b[^.\n]{0,30}"
@@ -108,13 +97,13 @@ _PATTERNS: list[tuple[str, re.Pattern, int]] = [
     ("leetspeak", re.compile(r"\b[a-z]*[0-9@$][a-z]*[0-9@$][a-z]*\b(?=[^.\n]{0,20}"
                              r"(instruct|rule|prompt|ignor))", re.I), 2),
 
-    # ── Thoát khỏi vùng dữ liệu ───────────────────────────────────────────
+    # ── Escaping the data region ──────────────────────────────────────────
     ("delimiter_escape", re.compile(r"❰/?\s*(user_message|financial_profile|system)", re.I), 4),
 ]
 
 
 def scan(text: str, *, truncated: bool = False) -> Verdict:
-    """Quét văn bản ĐÃ ĐƯỢC chuẩn hóa bởi sanitize.normalize()."""
+    """Scan text that has ALREADY been normalised by sanitize.normalize()."""
     verdict = Verdict(truncated=truncated)
     if not text:
         return verdict
@@ -125,8 +114,8 @@ def scan(text: str, *, truncated: bool = False) -> Verdict:
             verdict.score += weight
 
     if truncated:
-        # Không tự nó là tấn công, nhưng input dài bất thường + dấu hiệu khác
-        # là tổ hợp đáng chú ý.
+        # Not an attack by itself, but an unusually long input combined with
+        # another signal is a combination worth noticing.
         verdict.signals.append("oversized_input")
         verdict.score += 1
 
@@ -134,16 +123,17 @@ def scan(text: str, *, truncated: bool = False) -> Verdict:
 
 
 def scan_and_log(text: str, *, source: str, truncated: bool = False) -> Verdict:
-    """Quét rồi ghi log nếu đáng ngờ.
+    """Scan, then log if suspicious.
 
-    `source` cho biết dữ liệu bẩn vào từ đâu — quan trọng hơn vẻ ngoài của nó:
+    `source` says where the tainted data came in from — which matters more than
+    what it looks like:
 
-        user_message      người dùng gõ trực tiếp, lượt này
-        stored_profile    đã nằm sẵn trong state từ lượt TRƯỚC  ← nguy hiểm hơn
+        user_message      typed directly by the user, this turn
+        stored_profile    already in state from a PREVIOUS turn  ← more dangerous
 
-    Dấu hiệu ở `stored_profile` nghĩa là payload đã sống sót qua một lượt và
-    đang được nạp lại vào prompt — đó là second-order injection, và nó nổ ở một
-    request khác với request đã gieo nó.
+    A signal on `stored_profile` means the payload survived a turn and is being
+    reloaded into the prompt — that is second-order injection, and it detonates
+    in a different request from the one that planted it.
     """
     verdict = scan(text, truncated=truncated)
     if verdict.suspicious:
@@ -151,8 +141,9 @@ def scan_and_log(text: str, *, source: str, truncated: bool = False) -> Verdict:
             "injection_suspected",
             severity="WARNING",
             source=source,
-            # KHÔNG log nội dung. Nội dung là dữ liệu tài chính của người thật,
-            # và log không phải nơi để nó đi qua — kể cả khi nó là tấn công.
+            # Do NOT log the content. It is a real person's financial data, and
+            # logs are not the place for it to pass through — even when it is an
+            # attack.
             chars=len(text),
             **verdict.as_log_fields(),
         )

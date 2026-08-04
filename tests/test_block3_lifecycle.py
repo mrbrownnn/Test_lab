@@ -1,6 +1,7 @@
-"""BLOCK 3 — Probe & drain.   25 điểm, 5 mục (TODO 3.1 → 3.5).
+"""BLOCK 3 — Probe & drain.   25 points, 5 items (TODO 3.1 → 3.5).
 
-Không test nào chạm mạng hay gọi model. Chấm được cả khi hết quota, cả khi mất wifi.
+No test touches the network or calls the model. Gradable with no quota left and
+no wifi.
 """
 
 from __future__ import annotations
@@ -20,13 +21,13 @@ from ai_finance_coach.runtime.lifecycle import ShutdownGuard
 
 @pytest.fixture
 def guard():
-    """Guard sạch cho mỗi test — không đụng tới instance dùng chung của app."""
+    """A clean guard per test — never touches the app's shared instance."""
     return ShutdownGuard()
 
 
 @pytest.fixture
 def keep_signals():
-    """Trả lại signal handler như cũ sau test có gọi arm()."""
+    """Restore the signal handlers after any test that called arm()."""
     saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}
     yield
     for sig, handler in saved.items():
@@ -37,15 +38,16 @@ def keep_signals():
 # TODO 3.1 — start_draining
 # ═══════════════════════════════════════════════════════════════════════════
 @rubric("3.1", 5, "start_draining bật cờ và gọi lại handler cũ")
-def test_31_bat_co_draining(guard):
+def test_31_sets_draining_flag(guard):
     assert guard.draining is False
     guard.start_draining()
     assert guard.draining is True, "start_draining phải đặt self.draining = True"
 
 
 @rubric("3.1", 5, "start_draining bật cờ và gọi lại handler cũ")
-def test_31_goi_lai_handler_cua_uvicorn(guard):
-    """Quên gọi lại handler cũ = app bật cờ rồi chạy mãi, Railway phải giết cứng."""
+def test_31_calls_uvicorns_previous_handler(guard):
+    """Forgetting to call the previous handler = the app raises the flag and then runs
+    forever, so Railway has to hard-kill it."""
     called = []
     guard._previous[signal.SIGTERM] = lambda signum, frame: called.append(signum)
 
@@ -57,8 +59,8 @@ def test_31_goi_lai_handler_cua_uvicorn(guard):
 
 
 @rubric("3.1", 5, "start_draining bật cờ và gọi lại handler cũ")
-def test_31_khong_no_khi_khong_co_handler_cu(guard):
-    """Ctrl+C lúc chưa arm() thì _previous rỗng — không được ném ngoại lệ."""
+def test_31_does_not_raise_without_previous_handler(guard):
+    """Ctrl+C before arm() means _previous is empty — this must not raise."""
     guard.start_draining(signal.SIGINT, None)
     assert guard.draining is True
 
@@ -67,7 +69,7 @@ def test_31_khong_no_khi_khong_co_handler_cu(guard):
 # TODO 3.2 — arm
 # ═══════════════════════════════════════════════════════════════════════════
 @rubric("3.2", 5, "arm nhớ handler cũ TRƯỚC khi ghi đè")
-def test_32_dang_ky_cho_ca_sigterm_va_sigint(guard, keep_signals):
+def test_32_registers_for_both_sigterm_and_sigint(guard, keep_signals):
     guard.arm()
     for sig in (signal.SIGTERM, signal.SIGINT):
         assert signal.getsignal(sig) == guard.start_draining, (
@@ -76,9 +78,10 @@ def test_32_dang_ky_cho_ca_sigterm_va_sigint(guard, keep_signals):
 
 
 @rubric("3.2", 5, "arm nhớ handler cũ TRƯỚC khi ghi đè")
-def test_32_nho_handler_cu_khong_phai_chinh_minh(guard, keep_signals):
-    """Đảo thứ tự hai dòng trong arm() thì _previous chính là start_draining
-    → TODO 3.1 gọi lại chính nó → đệ quy vô tận. Test này bắt đúng lỗi đó."""
+def test_32_remembers_previous_handler_not_itself(guard, keep_signals):
+    """Swapping the two lines inside arm() makes _previous point at start_draining
+    → step 3 of TODO 3.1 calls itself → infinite recursion. This test catches exactly
+    that."""
     sentinel = lambda signum, frame: None  # noqa: E731
     signal.signal(signal.SIGTERM, sentinel)
 
@@ -94,14 +97,14 @@ def test_32_nho_handler_cu_khong_phai_chinh_minh(guard, keep_signals):
 # TODO 3.3 — wait_for_drain
 # ═══════════════════════════════════════════════════════════════════════════
 @rubric("3.3", 5, "wait_for_drain dùng await, thoát sớm, có timeout")
-async def test_33_khong_co_request_thi_ve_ngay(guard):
+async def test_33_returns_immediately_when_idle(guard):
     waited = await guard.wait_for_drain(5.0)
     assert waited < 1.0, f"in_flight=0 mà vẫn đợi {waited}s"
 
 
 @rubric("3.3", 5, "wait_for_drain dùng await, thoát sớm, có timeout")
-async def test_33_ton_trong_timeout(guard):
-    """Request treo không được giữ process sống mãi."""
+async def test_33_respects_the_timeout(guard):
+    """A hung request must not keep the process alive forever."""
     guard.enter()
     started = time.monotonic()
     waited = await guard.wait_for_drain(0.6)
@@ -112,19 +115,20 @@ async def test_33_ton_trong_timeout(guard):
 
 
 @rubric("3.3", 5, "wait_for_drain dùng await, thoát sớm, có timeout")
-async def test_33_thoat_ngay_khi_request_xong(guard):
-    """Đây là test bắt `time.sleep`.
+async def test_33_exits_as_soon_as_the_request_finishes(guard):
+    """This is the test that catches `time.sleep`.
 
-    time.sleep chặn cả event loop → task giải phóng request bên dưới không bao
-    giờ chạy → hàm đợi hết timeout. Dùng `await asyncio.sleep` thì thoát sau ~0.3s.
+    time.sleep blocks the whole event loop → the task releasing the request below
+    never runs → the function waits out the full timeout. With
+    `await asyncio.sleep` it exits after ~0.3s.
     """
     guard.enter()
 
-    async def xong_sau_mot_lat():
+    async def finish_after_a_moment():
         await asyncio.sleep(0.3)
         guard.leave()
 
-    task = asyncio.create_task(xong_sau_mot_lat())
+    task = asyncio.create_task(finish_after_a_moment())
     waited = await guard.wait_for_drain(5.0)
     await task
 
@@ -138,14 +142,15 @@ async def test_33_thoat_ngay_khi_request_xong(guard):
 # TODO 3.4 — /healthz
 # ═══════════════════════════════════════════════════════════════════════════
 @rubric("3.4", 5, "/healthz nhẹ, async, vẫn 200 khi đang drain")
-def test_34_phai_la_async(guard):
-    """`def` thường bị FastAPI đẩy xuống threadpool 40 luồng, xếp hàng sau 40
-    lượt chat vài chục giây → probe timeout → restart container khỏe mạnh."""
+def test_34_must_be_async(guard):
+    """A plain `def` gets pushed onto FastAPI's 40-thread threadpool and queues behind
+    40 chat turns of tens of seconds each → probe timeout → a healthy container gets
+    restarted."""
     assert inspect.iscoroutinefunction(health.healthz), "/healthz phải là `async def`"
 
 
 @rubric("3.4", 5, "/healthz nhẹ, async, vẫn 200 khi đang drain")
-async def test_34_tra_du_ba_truong():
+async def test_34_returns_all_three_fields():
     from ai_finance_coach.settings import SERVICE_NAME, SERVICE_VERSION
 
     body = await health.healthz()
@@ -155,15 +160,15 @@ async def test_34_tra_du_ba_truong():
 
 
 @rubric("3.4", 5, "/healthz nhẹ, async, vẫn 200 khi đang drain")
-async def test_34_van_ok_khi_thieu_api_key(monkeypatch):
-    """Liveness không được phụ thuộc cấu hình bên ngoài. Fail = 'restart tôi đi'."""
+async def test_34_still_ok_without_api_key(monkeypatch):
+    """Liveness must not depend on external configuration. Failing = "restart me"."""
     monkeypatch.setattr("ai_finance_coach.api.health.api_key_configured", lambda: False, raising=False)
     body = await health.healthz()
     assert body["status"] == "ok"
 
 
 @rubric("3.4", 5, "/healthz nhẹ, async, vẫn 200 khi đang drain")
-async def test_34_van_ok_khi_dang_drain():
+async def test_34_still_ok_while_draining():
     from ai_finance_coach.runtime.lifecycle import shutdown_guard
 
     shutdown_guard.draining = True
@@ -191,12 +196,12 @@ def _body_of(result):
 
 
 @rubric("3.5", 5, "/readyz 503 khi drain / thiếu key / sai provider")
-def test_35_phai_la_async():
+def test_35_must_be_async():
     assert inspect.iscoroutinefunction(health.readyz), "/readyz phải là `async def`"
 
 
 @rubric("3.5", 5, "/readyz 503 khi drain / thiếu key / sai provider")
-async def test_35_san_sang_thi_200(monkeypatch):
+async def test_35_ready_returns_200(monkeypatch):
     monkeypatch.setattr("ai_finance_coach.api.health.provider_valid", lambda: True)
     monkeypatch.setattr("ai_finance_coach.api.health.api_key_configured", lambda: True)
 
@@ -208,7 +213,7 @@ async def test_35_san_sang_thi_200(monkeypatch):
 
 
 @rubric("3.5", 5, "/readyz 503 khi drain / thiếu key / sai provider")
-async def test_35_thieu_key_thi_503(monkeypatch):
+async def test_35_missing_key_returns_503(monkeypatch):
     monkeypatch.setattr("ai_finance_coach.api.health.provider_valid", lambda: True)
     monkeypatch.setattr("ai_finance_coach.api.health.api_key_configured", lambda: False)
 
@@ -217,9 +222,9 @@ async def test_35_thieu_key_thi_503(monkeypatch):
 
 
 @rubric("3.5", 5, "/readyz 503 khi drain / thiếu key / sai provider")
-async def test_35_sai_provider_thi_503(monkeypatch):
-    """GOOGLE_API_KEY đã đặt nhưng MODEL_PROVIDER=openai — lỗi cấu hình hay gặp
-    nhất, và chỉ readiness mới bắt được trước khi người dùng đầu tiên gặp lỗi."""
+async def test_35_wrong_provider_returns_503(monkeypatch):
+    """GOOGLE_API_KEY is set but MODEL_PROVIDER=openai — the most common
+    misconfiguration, and only readiness catches it before the first user does."""
     monkeypatch.setattr("ai_finance_coach.api.health.provider_valid", lambda: False)
     monkeypatch.setattr("ai_finance_coach.api.health.api_key_configured", lambda: True)
 
@@ -228,9 +233,9 @@ async def test_35_sai_provider_thi_503(monkeypatch):
 
 
 @rubric("3.5", 5, "/readyz 503 khi drain / thiếu key / sai provider")
-async def test_35_drain_thi_503_ngay(monkeypatch):
-    """Drain phải được kiểm TRƯỚC mọi thứ khác: đang tắt thì dù cấu hình hoàn
-    hảo cũng không được nhận thêm traffic."""
+async def test_35_draining_returns_503_immediately(monkeypatch):
+    """Draining has to be checked BEFORE anything else: while shutting down, even a
+    perfect configuration must not accept more traffic."""
     from ai_finance_coach.runtime.lifecycle import shutdown_guard
 
     monkeypatch.setattr("ai_finance_coach.api.health.provider_valid", lambda: True)
@@ -245,15 +250,15 @@ async def test_35_drain_thi_503_ngay(monkeypatch):
 
 
 @rubric("3.5", 5, "/readyz 503 khi drain / thiếu key / sai provider")
-async def test_35_khong_duoc_goi_model(monkeypatch):
-    """Luật riêng của service AI: probe không được tốn tiền.
+async def test_35_must_not_call_the_model(monkeypatch):
+    """The rule specific to an AI service: probes must not cost money.
 
-    Probe 10s × 3 replica = 25.920 lệnh gọi/ngày chỉ để hỏi 'sẵn sàng chưa'.
+    A 10s probe × 3 replicas = 25,920 calls/day just to ask 'are you ready'.
     """
-    goi = []
+    calls = []
     monkeypatch.setattr("ai_finance_coach.api.health.provider_valid", lambda: True)
     monkeypatch.setattr("ai_finance_coach.api.health.api_key_configured", lambda: True)
-    monkeypatch.setattr("ai_finance_coach.llm.get_client", lambda: goi.append(1))
+    monkeypatch.setattr("ai_finance_coach.llm.get_client", lambda: calls.append(1))
 
     await health.readyz()
-    assert not goi, "/readyz gọi model — probe phải kiểm cái rẻ, không kiểm cái đắt"
+    assert not calls, "/readyz gọi model — probe phải kiểm cái rẻ, không kiểm cái đắt"

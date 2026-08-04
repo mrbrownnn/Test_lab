@@ -1,8 +1,8 @@
-"""Endpoint nghiệp vụ — KHÔNG SỬA.
+"""Business endpoints — DO NOT EDIT.
 
-    GET  /              trang chat (HTML tĩnh, không cần Node/npm)
-    POST /chat          chạy một lượt hội thoại, trả JSON
-    GET  /session/{id}  state hiện tại, để panel bên phải vẽ card
+    GET  /              chat page (static HTML, no Node/npm needed)
+    POST /chat          run one conversation turn, return JSON
+    GET  /session/{id}  current state, so the right-hand panel can draw its cards
 """
 
 from __future__ import annotations
@@ -36,15 +36,15 @@ async def index():
 
 @router.post("/chat")
 async def chat(payload: ChatRequest):
-    """Chạy agent một lượt.
+    """Run one agent turn.
 
-    Không streaming ở Level 1 — cố ý. Đơn giản hơn, và quan trọng hơn là nó khiến
-    bài graceful shutdown *có thật*: request này chạy vài chục giây, nên SIGTERM
-    sẽ cắt trúng nó.
+    No streaming at Level 1 — deliberately. It is simpler, and more importantly
+    it makes the graceful-shutdown exercise *real*: this request runs for tens of
+    seconds, so SIGTERM lands right in the middle of it.
     """
     if shutdown_guard.draining:
-        # Đang tắt dần thì từ chối việc MỚI. Nhận thêm lúc này là chắc chắn không
-        # kịp làm xong, và người dùng chờ vô ích.
+        # While draining, refuse NEW work. Accepting more now certainly will not
+        # finish in time, and the user waits for nothing.
         return JSONResponse(
             status_code=503,
             content={"error": "service is shutting down, retry shortly"},

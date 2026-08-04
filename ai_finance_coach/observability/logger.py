@@ -1,7 +1,7 @@
-"""Hạ tầng log — KHÔNG SỬA.
+"""Logging infrastructure — DO NOT EDIT.
 
-Một dòng = một JSON object trên stdout. Đó là thứ Railway, Cloud Logging,
-Datadog đọc được. `print("xong rồi")` thì không.
+One line = one JSON object on stdout. That is what Railway, Cloud Logging and
+Datadog can read. `print("done!")` is not.
 """
 
 from __future__ import annotations
@@ -16,22 +16,25 @@ from typing import Any, Optional
 from ai_finance_coach.settings import LOG_LEVEL
 
 # ─────────────────────────────────────────────────────────────────────────
-# stdout phải là UTF-8
+# stdout has to be UTF-8
 #
-# Log của service này có tiếng Việt (câu người dùng nói, thông báo lỗi từ nhà
-# cung cấp). Console Windows mặc định là cp1252 — `print` một chữ có dấu là ném
-# UnicodeEncodeError, và vì nó xảy ra TRONG hàm log, bạn mất luôn dòng log lẽ ra
-# nói cho bạn biết chuyện gì đang xảy ra.
+# This service logs Vietnamese text (what the user said, provider error
+# messages). The default Windows console is cp1252 — `print`ing a single accented
+# character raises UnicodeEncodeError, and because it happens INSIDE the log
+# function you also lose the very log line that would have told you what was
+# going on.
 #
-# Container Linux vốn đã UTF-8 nên dòng này không đổi gì; nó chỉ cứu máy Windows.
+# Linux containers are UTF-8 already so this line changes nothing there; it only
+# rescues Windows machines.
 # ─────────────────────────────────────────────────────────────────────────
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # ─────────────────────────────────────────────────────────────────────────
-# Ngữ cảnh request
-# contextvars đi theo async task, nên mọi dòng log phát sinh trong cùng một
-# request lấy được cùng request_id mà không phải truyền tay qua 4 tầng gọi hàm.
+# Request context
+# contextvars follow the async task, so every log line produced within one
+# request picks up the same request_id without threading it by hand through four
+# layers of function calls.
 # ─────────────────────────────────────────────────────────────────────────
 request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
@@ -40,28 +43,31 @@ _THRESHOLD = _LEVELS.get(LOG_LEVEL, 20)
 
 
 def new_request_id() -> str:
-    """Sinh một request id mới.
+    """Generate a new request id.
 
     Returns:
-        Chuỗi 12 ký tự hex. Đủ ngắn để đọc bằng mắt trong log, đủ dài để không
-        đụng nhau trong một ca vận hành.
+        A 12-character hex string. Short enough to read by eye in the logs, long
+        enough not to collide within one on-call shift.
     """
     return uuid.uuid4().hex[:12]
 
 
 def log(event: str, severity: str = "INFO", **fields: Any) -> Optional[str]:
-    """Ghi một dòng JSON ra stdout.
+    """Write one JSON line to stdout.
 
-    ``request_id`` được tự động gắn vào từ contextvar, không cần truyền tay.
+    ``request_id`` is attached automatically from the contextvar; you never pass
+    it by hand.
 
     Args:
-        event: Tên sự kiện, ví dụ ``"llm_call"``. Đây là trường dùng để lọc log.
-        severity: ``DEBUG``/``INFO``/``WARNING``/``ERROR``/``CRITICAL``. Viết hoa
-            là tên khóa Google Cloud Logging hiểu để lọc và tô màu.
-        **fields: Mọi trường thêm, được đổ phẳng vào cùng dòng JSON.
+        event: Event name, e.g. ``"llm_call"``. This is the field you filter on.
+        severity: ``DEBUG``/``INFO``/``WARNING``/``ERROR``/``CRITICAL``. Upper
+            case is the key name Google Cloud Logging understands for filtering
+            and colouring.
+        **fields: Any extra fields, flattened into the same JSON line.
 
     Returns:
-        Dòng JSON đã in, hoặc None nếu ``severity`` thấp hơn ``LOG_LEVEL``.
+        The JSON line that was printed, or None if ``severity`` is below
+        ``LOG_LEVEL``.
     """
     if _LEVELS.get(severity.upper(), 20) < _THRESHOLD:
         return None
@@ -78,23 +84,24 @@ def log(event: str, severity: str = "INFO", **fields: Any) -> Optional[str]:
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# Cộng dồn theo request
-# Một request HTTP sinh ra tới 4 lệnh gọi model. Muốn biết "câu hỏi này tốn bao
-# nhiêu" thì phải cộng lại, chứ không nhìn từng dòng lẻ.
-# Dùng dict thay contextvar vì ta cần CỘNG DỒN, không phải ghi đè.
+# Per-request accumulation
+# One HTTP request produces up to 4 model calls. To answer "what did this
+# question cost" you have to add them up, not stare at individual lines.
+# A dict rather than a contextvar because we need to ACCUMULATE, not overwrite.
 # ─────────────────────────────────────────────────────────────────────────
 _accum: dict = {}
 
 
 def add_usage(tokens: int = 0, usd_cost: float = 0.0, llm_calls: int = 1) -> None:
-    """Cộng dồn mức tiêu thụ của một lệnh gọi model vào tổng của request hiện tại.
+    """Add one model call's consumption to the current request's totals.
 
-    TODO 4.3 gọi hàm này. Bộ đếm tự tìm đúng request qua ``request_id_var``.
+    TODO 4.3 calls this. The counter finds the right request through
+    ``request_id_var``.
 
     Args:
-        tokens: Tổng token của lệnh gọi (prompt + completion).
-        usd_cost: Chi phí USD của lệnh gọi.
-        llm_calls: Số lệnh gọi cộng thêm. Mặc định 1.
+        tokens: Total tokens for the call (prompt + completion).
+        usd_cost: USD cost of the call.
+        llm_calls: How many calls to add. Defaults to 1.
     """
     bucket = _accum.setdefault(
         request_id_var.get(), {"tokens": 0, "usd_cost": 0.0, "llm_calls": 0}
@@ -105,14 +112,14 @@ def add_usage(tokens: int = 0, usd_cost: float = 0.0, llm_calls: int = 1) -> Non
 
 
 def pop_usage() -> dict:
-    """Lấy tổng của request hiện tại rồi DỌN SẠCH bộ đếm.
+    """Take the current request's totals and CLEAR the counter.
 
-    TODO 4.5 gọi hàm này. Là ``pop`` chứ không phải ``get``: không dọn thì
-    request sau thừa hưởng chi phí của request trước.
+    TODO 4.5 calls this. It is a ``pop``, not a ``get``: without clearing, the
+    next request inherits the previous request's cost.
 
     Returns:
-        dict ``{"tokens": int, "usd_cost": float, "llm_calls": int}``. Trả về
-        toàn số 0 nếu request này chưa gọi model lần nào.
+        ``{"tokens": int, "usd_cost": float, "llm_calls": int}``. All zeros if
+        this request never called the model.
     """
     bucket = _accum.pop(request_id_var.get(), {"tokens": 0, "usd_cost": 0.0, "llm_calls": 0})
     bucket["usd_cost"] = round(bucket["usd_cost"], 8)

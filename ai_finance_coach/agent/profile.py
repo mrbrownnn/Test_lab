@@ -1,14 +1,14 @@
-"""Hồ sơ tài chính + kho phiên — KHÔNG SỬA.
+"""Financial profile + session store — DO NOT EDIT.
 
-Toàn bộ "trí nhớ" của service nằm ở đây.
+The service's entire "memory" lives here.
 
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ RỦI RO ĐÃ BIẾT — cố ý để nguyên ở Level 1                                ║
-║ SESSIONS là một dict trong RAM của process này:                          ║
-║   • redeploy   → mất sạch hồ sơ của mọi người dùng                       ║
-║   • 2 replica  → state tách đôi, mỗi lần hỏi ra một kết quả khác          ║
-║ Block 5 sẽ bắt bạn CHỨNG MINH điều thứ nhất rồi ghi vào RUNBOOK.md.      ║
-║ Cách sửa (Postgres/Redis) là nội dung của Level 2.                       ║
+║ KNOWN RISK — deliberately left in place at Level 1                       ║
+║ SESSIONS is a dict in this process's RAM:                                ║
+║   • redeploy    → every user's profile is wiped                          ║
+║   • 2 replicas  → state splits in two, each ask gives a different answer  ║
+║ Block 5 will make you PROVE the first one and write it into RUNBOOK.md.  ║
+║ The fix (Postgres/Redis) is Level 2 material.                            ║
 ╚══════════════════════════════════════════════════════════════════════════╝
 """
 
@@ -17,16 +17,16 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from .categories import normalize_category
-from .money import dinh_dang
+from .money import format_vnd
 
 DEFAULT_PROFILE: Dict[str, Any] = {
     "monthly_income": 0,
     "dependants": 0,
     "expenses": {},
     "debts": [],
-    # Mục tiêu tiết kiệm. Không có hai trường này thì "tôi muốn tiết kiệm 100
-    # triệu" chỉ sống trong lịch sử hội thoại — và biến mất khi lịch sử bị cắt
-    # bớt, đúng lúc người dùng hỏi "kế hoạch của tôi đâu".
+    # The savings goal. Without these two fields, "tôi muốn tiết kiệm 100 triệu"
+    # only lives in the conversation history — and disappears when the history is
+    # trimmed, right when the user asks "kế hoạch của tôi đâu".
     "savings_goal": 0,
     "goal_months": 0,
 }
@@ -35,51 +35,54 @@ DEFAULT_PROFILE: Dict[str, Any] = {
 SESSIONS: Dict[str, Dict[str, Any]] = {}
 
 
-def _phien_moi() -> Dict[str, Any]:
-    """Dựng một phiên trắng.
+def _new_session() -> Dict[str, Any]:
+    """Build a blank session.
 
-    ``dict(...)`` chứ không gán thẳng ``DEFAULT_PROFILE``: gán thẳng thì mọi phiên
-    dùng chung MỘT dict, và người dùng A thấy nợ của người dùng B.
+    ``dict(...)`` rather than assigning ``DEFAULT_PROFILE`` directly: assigning it
+    directly means every session shares ONE dict, and user A sees user B's debts.
     """
     session: Dict[str, Any] = {
         "profile": dict(DEFAULT_PROFILE),
         "budget": None,
         "savings": None,
         "debt": None,
-        # ── hội thoại nhiều lượt ──
+        # ── multi-turn conversation ──
         "history": [],      # [{"role": "user"|"assistant", "content": str}]
-        "intent": None,     # intent PHÂN TÍCH gần nhất, xem agent/conversation.py
-        "last_seen": None,  # mốc hoạt động cuối, để tính hết hạn
+        "intent": None,     # most recent ANALYSIS intent, see agent/conversation.py
+        "last_seen": None,  # last activity timestamp, for expiry
     }
     session["profile"]["expenses"] = {}
     session["profile"]["debts"] = []
     return session
 
 
-def get_session(session_id: str, bay_gio: Optional[float] = None) -> Dict[str, Any]:
-    """Lấy phiên theo id, tạo mới nếu chưa có hoặc đã hết hạn.
+def get_session(session_id: str, now: Optional[float] = None) -> Dict[str, Any]:
+    """Fetch a session by id, creating a new one if missing or expired.
 
     Args:
-        session_id: Mã phiên do client giữ trong localStorage.
-        bay_gio: Mốc thời gian để tính hết hạn. Mặc định là hiện tại; tham số này
-            tồn tại để test tua nhanh đồng hồ mà không phải chờ 30 phút thật.
+        session_id: The session id the client keeps in localStorage.
+        now: The timestamp used to compute expiry. Defaults to the current time;
+            this parameter exists so tests can fast-forward the clock instead of
+            waiting 30 real minutes.
 
     Returns:
-        dict gồm ``profile``, ``budget``, ``savings``, ``debt``, ``history``,
-        ``intent``, ``last_seen``.
+        A dict with ``profile``, ``budget``, ``savings``, ``debt``, ``history``,
+        ``intent`` and ``last_seen``.
 
-    Lưu ý:
-        Phiên im lặng quá ``SESSION_TIMEOUT_S`` được dựng lại từ đầu — mất cả hồ
-        sơ, lịch sử lẫn intent. Đó là chủ ý: "xin chào" của hôm sau không nên bị
-        dính vào kế hoạch trả nợ của hôm trước.
+    Note:
+        A session silent for longer than ``SESSION_TIMEOUT_S`` is rebuilt from
+        scratch — losing the profile, the history and the intent. That is
+        intentional: tomorrow's "hello" should not be glued to yesterday's debt
+        payoff plan.
     """
-    # Import tại chỗ: conversation.py cần settings, còn profile.py được nạp rất
-    # sớm trong chuỗi import của agent — vòng import sẽ hình thành nếu đưa lên đầu.
-    from .conversation import het_han
+    # Imported here on purpose: conversation.py needs settings, while profile.py
+    # is loaded very early in the agent import chain — a cycle would form if this
+    # moved to the top.
+    from .conversation import is_expired
 
     session = SESSIONS.get(session_id)
-    if session is None or het_han(session, bay_gio):
-        session = _phien_moi()
+    if session is None or is_expired(session, now):
+        session = _new_session()
         SESSIONS[session_id] = session
     return session
 
@@ -95,37 +98,39 @@ def update_profile(
     add_debts: Optional[List[dict]] = None,
     remove_debts: Optional[List[str]] = None,
 ) -> List[str]:
-    """Vá hồ sơ tài chính tại chỗ và mô tả những gì đã đổi.
+    """Patch the financial profile in place and describe what changed.
 
-    Ba ngữ nghĩa dưới đây là cố ý, vì model gọi hàm này nhiều lần với thông tin
-    **từng phần** — người ta khai báo tài chính dần dần qua hội thoại::
+    The three semantics below are deliberate, because the model calls this
+    function repeatedly with **partial** information — people declare their
+    finances gradually over a conversation::
 
-        expenses      MERGE   nói "tiền ăn 300" không được làm bay tiền nhà
-        add_debts     APPEND  thêm khoản vay thứ hai không được xóa khoản đầu
-        remove_debts  khớp tên KHÔNG phân biệt hoa thường
+        expenses      MERGE   saying "tiền ăn 300" must not wipe out the rent
+        add_debts     APPEND  adding a second loan must not delete the first
+        remove_debts  matches names CASE-INSENSITIVELY
 
     Args:
-        profile: Hồ sơ bị sửa TẠI CHỖ. Đây là dict nằm trong ``SESSIONS``.
-        monthly_income: Thu nhập hàng tháng mới. None nghĩa là không đụng tới.
-        dependants: Số người phụ thuộc. None nghĩa là không đụng tới.
-        expenses: Các khoản chi cần gộp vào. Key được chuẩn hóa qua
-            ``normalize_category``; hai key cùng quy về một category thì cộng lại.
-        add_debts: Các khoản nợ cần THÊM. Mỗi phần tử là dict có ``name``,
-            ``amount``, ``interest_rate``, ``min_payment``.
-        remove_debts: Tên các khoản nợ cần xóa, khớp không phân biệt hoa thường.
+        profile: The profile, mutated IN PLACE. This is the dict inside ``SESSIONS``.
+        monthly_income: New monthly income. None means leave it alone.
+        dependants: Number of dependants. None means leave it alone.
+        expenses: Expenses to merge in. Keys are normalised through
+            ``normalize_category``; two keys folding onto the same category are
+            summed.
+        add_debts: Debts to ADD. Each item is a dict with ``name``, ``amount``,
+            ``interest_rate``, ``min_payment``.
+        remove_debts: Names of debts to delete, matched case-insensitively.
 
     Returns:
-        Danh sách mô tả thay đổi, ví dụ ``["income=$8,000", "expenses:Food"]``.
-        Không có gì đổi thì trả ``["no-op"]``.
+        A list describing the changes, e.g. ``["income=8.000.000đ", "expenses:Food"]``.
+        ``["no-op"]`` when nothing changed.
 
-        Chuỗi này chứa GIÁ TRỊ nên chỉ được trả về cho chính người dùng, không
-        được đưa vào log — xem ``orchestrator.run_turn``.
+        These strings contain VALUES, so they may only be returned to the user
+        themselves and must never reach the logs — see ``orchestrator.run_turn``.
     """
     changes: List[str] = []
 
     if monthly_income is not None:
         profile["monthly_income"] = float(monthly_income)
-        changes.append(f"income={dinh_dang(float(monthly_income))}")
+        changes.append(f"income={format_vnd(float(monthly_income))}")
 
     if dependants is not None:
         profile["dependants"] = int(dependants)
@@ -133,7 +138,7 @@ def update_profile(
 
     if savings_goal is not None:
         profile["savings_goal"] = float(savings_goal)
-        changes.append(f"savings_goal={dinh_dang(float(savings_goal))}")
+        changes.append(f"savings_goal={format_vnd(float(savings_goal))}")
 
     if goal_months is not None:
         profile["goal_months"] = int(goal_months)

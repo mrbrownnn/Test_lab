@@ -16,24 +16,34 @@ và bạn nhìn thấy chính xác thứ đi qua dây, kể cả số token.
 ## 1. Bạn sẽ vận hành cái gì
 
 ```
-                                     bạn viết ở đây
-                                            ↓
-Trình duyệt ──► POST /chat ──► router ──┬──► Budget analyst  ──┐
-                    │        (1 gọi LLM)├──► Savings analyst ──┤ cho sẵn
-                    │                   └──► Debt analyst    ──┘
-                    │                            │
-                    └──────── log JSON ◄─────────┘
-                                  ↑
-                            bạn viết ở đây
+                                bạn viết ở đây
+                                       ↓
+Trình duyệt ─► POST /chat ─► router ─► PLANNER ─┬─► Budget analyst  ─┐
+                  │          (LLM)     (code)   ├─► Savings analyst ─┤ cho sẵn
+                  │                             └─► Debt analyst    ─┘
+                  │                                        │
+                  │                             REASONING (code, không gọi model)
+                  │                        rule → insight → trade-off
+                  │                        → constraint → reflection
+                  │                                        │
+                  │                             Response generator (LLM)
+                  │                                        │
+                  └─────────── log JSON ◄──────────────────┘
+                                    ↑
+                              bạn viết ở đây
 
 GET /healthz   GET /readyz   ←──  bạn viết
 ```
 
-Với một module AI đa số sẽ hoạt động như sau: Một câu hỏi của người dùng → **gọi model tuần tự** → vài chục giây
-→ **tốn tiền**. HTTP chỉ trả về một con số: `200`.
+Với một module AI đa số sẽ hoạt động như sau: Một câu hỏi của người dùng → **gọi
+model tuần tự** → vài chục giây → **tốn tiền**. HTTP chỉ trả về một con số: `200`.
 
 Cả buổi học này là về việc nhìn thấy những gì nằm bên trong con số đó, và giữ cho
 nó vẫn là `200` khi bạn deploy phiên bản mới.
+
+Một lượt "phân tích toàn diện" dài nhất tốn **tối đa 5 lệnh gọi model**: 1 router
++ tối đa 3 analyst + 1 lần viết câu trả lời cuối. Con số này quan trọng ở Block 3
+(`DRAIN_DELAY_S` phải đủ cho lượt dài nhất) và ở Block 4 (`llm_calls` trong log).
 
 ---
 
@@ -68,7 +78,8 @@ python grade.py               # bảng điểm
 `doctor` trả lời *"hệ thống của tôi chạy tới đâu rồi"*: môi trường, key, 10 TODO,
 và các endpoint nếu server đang bật. Chạy nó bất cứ lúc nào bạn thấy bí.
 
-> **Thư mục `ai_finance_coach/agent/` và `ai_finance_coach/llm/` bạn không sửa gì cả.**
+> **Thư mục `ai_finance_coach/agent/`, `ai_finance_coach/llm/` và
+> `ai_finance_coach/reasoning/` bạn không sửa gì cả.**
 > Cách bạn hiểu chúng không phải là điền vào chỗ trống, mà là **đo**: sau Block 4,
 > bạn dùng chính những dòng log mình vừa viết để trả lời được
 > *"một lượt full analysis tốn bao nhiêu tiền, bước nào chậm nhất, và vì sao"*.
@@ -137,12 +148,13 @@ python -m ai_finance_coach.doctor          # cửa sổ khác: xem mọi thứ c
 Mở **http://localhost:8000** và thử:
 
 ```
-thu nhập của tôi 8000, tiền nhà 2400, tiền ăn 600
+thu nhập của tôi 25 triệu, tiền nhà 8 triệu, tiền ăn 4 triệu
+tôi nợ thẻ tín dụng 30 triệu lãi 24%, muốn tiết kiệm 500 triệu trong 5 năm
 phân tích tài chính giúp tôi
 ```
 
-Nhìn terminal: mỗi lượt sinh ra một chuỗi dòng JSON. Đó là thứ bạn hoàn thiện ở
-Block 4.
+Nhìn terminal: mỗi lượt sinh ra một chuỗi dòng JSON, trong đó có `agent_step` cho
+bước `planner` và `reasoning`. Đó là thứ bạn hoàn thiện ở Block 4.
 
 > **Đừng dùng "Go Live" / Live Server** cho `ai_finance_coach/web/index.html`. Trang đó gọi
 > API bằng đường dẫn tương đối (`fetch('/chat')`), nên mở ở cổng 5500 thì request
@@ -173,12 +185,29 @@ ai_finance_coach/
 │   ├── gemini.py          HTTP client cho Gemini
 │   └── openai.py          HTTP client cho OpenAI
 │
-├── agent/               ★ CHO SẴN — logic agent, ~300 dòng đọc được từ đầu tới cuối
-│   ├── orchestrator.py    một lượt: router → analyst(s)
-│   ├── prompts.py         4 prompt
+├── agent/               ★ CHO SẴN — điều phối một lượt
+│   ├── orchestrator.py    router → planner → tool → reasoning → viết trả lời
+│   ├── prompts.py         5 prompt (4 phân tích + 1 viết câu trả lời)
 │   ├── schemas.py         schema đầu ra (pydantic)
 │   ├── profile.py         hồ sơ tài chính + kho phiên trong RAM
-│   └── categories.py      chuẩn hóa category chi tiêu
+│   ├── conversation.py    lịch sử, intent, hết hạn phiên
+│   ├── slots.py           slot tối thiểu / tối ưu
+│   ├── summary.py         dựng câu trả lời từ dữ liệu đã validate
+│   └── money.py  categories.py  reflection.py
+│
+├── reasoning/           ★ CHO SẴN — suy luận tất định, KHÔNG gọi model
+│   ├── facts.py           Layer 1  gom dữ liệu
+│   ├── rules.py           Layer 2  quy tắc nghiệp vụ
+│   ├── planner.py         Layer 3  kế hoạch + phân bổ dòng tiền
+│   ├── insights.py        Layer 4  kết luận
+│   ├── tradeoffs.py       Layer 5  so sánh phương án, có mô phỏng trả nợ
+│   ├── constraints.py     Layer 6  kiểm tính khả thi
+│   ├── review.py          Layer 7  checklist trước khi gửi
+│   ├── report.py          hợp đồng 7 mục
+│   └── engine.py          chạy pipeline 2 pha
+│
+├── security/            ★ CHO SẴN — chống prompt injection
+│   └── sanitize.py  detect.py  envelope.py
 │
 ├── api/
 │   ├── routes.py          /, /chat, /session/{id}      cho sẵn
@@ -202,11 +231,14 @@ tests/
 ├── test_block2_docker.py      20đ — tự SKIP nếu không có Docker
 ├── test_block3_lifecycle.py   25đ
 ├── test_block4_logging.py     25đ
-└── test_block5_deploy.py      30đ — deploy 15 + rollout 10 + runbook 5
+├── test_block5_deploy.py      30đ — deploy 15 + rollout 10 + runbook 5
+├── test_reasoning.py          không tính điểm — bảo vệ lớp reasoning
+├── test_conversation.py       không tính điểm — hội thoại nhiều lượt
+└── test_security_injection.py không tính điểm — chống injection
 ```
 
-Quy tắc dễ nhớ: **`agent/` và `llm/` là thứ bạn đọc. `observability/`,
-`runtime/`, `api/health.py` là thứ bạn viết.**
+Quy tắc dễ nhớ: **`agent/`, `llm/`, `reasoning/`, `security/` là thứ bạn đọc.
+`observability/`, `runtime/`, `api/health.py` là thứ bạn viết.**
 
 ---
 
@@ -240,6 +272,11 @@ tiếp theo nên làm**:
 
 Một mục chỉ được điểm khi **tất cả** test của nó pass — làm đúng một nửa không
 phải là làm đúng.
+
+Các file test *không tính điểm* (`test_reasoning.py`, `test_conversation.py`,
+`test_security_injection.py`) bảo vệ code cho sẵn. Nếu chúng đỏ mà bạn chưa đụng
+vào `reasoning/` hay `agent/`, hãy gọi trợ giảng — đó là lỗi của bộ đề, không
+phải của bạn.
 
 ### Nếu máy bạn không có Docker
 

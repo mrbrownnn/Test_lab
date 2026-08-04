@@ -1,27 +1,28 @@
-"""Tiền tệ: VND — KHÔNG SỬA.
+"""Currency: VND — DO NOT EDIT.
 
-Toàn bộ số tiền trong service này là **đồng Việt Nam**, lưu dưới dạng số nguyên
-đồng (không phải nghìn đồng, không phải triệu đồng).
+Every amount in this service is **Vietnamese dong**, stored as an integer number
+of dong (not thousands, not millions).
 
     "10 triệu"    →  10_000_000
     "2,4 triệu"   →   2_400_000
     "600 nghìn"   →     600_000
 
-VÌ SAO CẦN MỘT BỘ PHÂN TÍCH RIÊNG DÙ ĐÃ CÓ MODEL TRÍCH XUẤT
+WHY A DEDICATED PARSER WHEN THE MODEL ALREADY EXTRACTS NUMBERS
 
-Model đọc "10 triệu" và trả về... có khi là ``10000000``, có khi là ``10``, có
-khi là ``400`` vì nó tự quy đổi sang USD. Cả ba đều là JSON hợp lệ, cả ba đều
-qua được pydantic, và chỉ cái đầu đúng.
+The model reads "10 triệu" and returns... sometimes ``10000000``, sometimes
+``10``, sometimes ``400`` because it silently converted to USD. All three are
+valid JSON, all three pass pydantic, and only the first is right.
 
-Sai đơn vị một triệu lần thì mọi phân tích sau đó đều vô nghĩa — mà không có
-exception nào, không có test schema nào bắt được. Nên có một tầng kiểm tra tất
-định đối chiếu lại với câu gốc của người dùng: xem ``suy_ra_bac()``.
+Being off by a factor of a million makes every downstream analysis meaningless —
+with no exception raised and no schema test catching it. Hence a deterministic
+layer that cross-checks against the user's original sentence: see
+``infer_scale()``.
 
-VÌ SAO KHÔNG DÙNG float CHO TIỀN
+WHY NOT float FOR MONEY
 
-Ở đây float là chấp nhận được vì ta chỉ ước lượng ngân sách, không hạch toán sổ
-sách. Nhưng đừng bê cách này sang một hệ thống thanh toán thật — ở đó phải là
-số nguyên đồng hoặc ``Decimal``.
+float is acceptable here because we only estimate budgets, we do not keep
+books. Do not carry this over to a real payment system — there it has to be
+integer dong or ``Decimal``.
 """
 
 from __future__ import annotations
@@ -29,9 +30,10 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-# Bậc đơn vị tiếng Việt. Thứ tự trong regex quan trọng: "nghìn tỷ" phải được thử
-# trước "tỷ", nếu không "tỷ" khớp trước và ta mất mất bậc lớn hơn.
-BAC = {
+# Vietnamese magnitude words. Order inside the regex matters: "nghìn tỷ" has to
+# be tried before "tỷ", otherwise "tỷ" matches first and we lose the larger
+# magnitude.
+SCALES = {
     "nghìn tỷ": 1_000_000_000_000,
     "nghin ty": 1_000_000_000_000,
     "tỷ": 1_000_000_000,
@@ -46,96 +48,98 @@ BAC = {
     "k": 1_000,
 }
 
-_SO = r"(\d+(?:[.,]\d+)?)"
-_TU_BAC = "|".join(sorted(BAC, key=len, reverse=True))
-_MAU_TIEN = re.compile(rf"{_SO}\s*({_TU_BAC})\b", re.I)
+_NUMBER = r"(\d+(?:[.,]\d+)?)"
+_SCALE_WORDS = "|".join(sorted(SCALES, key=len, reverse=True))
+_MONEY_PATTERN = re.compile(rf"{_NUMBER}\s*({_SCALE_WORDS})\b", re.I)
 
 
-def _ve_so(chuoi: str) -> float:
-    """Đổi chuỗi số kiểu Việt sang float.
+def _to_number(raw: str) -> float:
+    """Convert a Vietnamese-style number string to float.
 
-    ``"2,4"`` là hai phẩy bốn, không phải hai nghìn bốn. Còn ``"2.400"`` thì dấu
-    chấm là phân cách nghìn. Phân biệt bằng số chữ số sau dấu.
+    ``"2,4"`` is two point four, not two thousand four hundred. In ``"2.400"``
+    the dot is a thousands separator. They are told apart by how many digits
+    follow the separator.
     """
-    chuoi = chuoi.strip()
-    if "," in chuoi:
-        return float(chuoi.replace(".", "").replace(",", "."))
-    if "." in chuoi:
-        phan = chuoi.split(".")
-        # "2.400" -> phan cach nghin;  "2.4" -> thap phan
-        if len(phan[-1]) == 3:
-            return float(chuoi.replace(".", ""))
-    return float(chuoi)
+    raw = raw.strip()
+    if "," in raw:
+        return float(raw.replace(".", "").replace(",", "."))
+    if "." in raw:
+        parts = raw.split(".")
+        # "2.400" -> thousands separator;  "2.4" -> decimal
+        if len(parts[-1]) == 3:
+            return float(raw.replace(".", ""))
+    return float(raw)
 
 
-def phan_tich_tien(text: str) -> Optional[float]:
-    """Rút số tiền đầu tiên trong câu, quy về đồng.
+def parse_money(text: str) -> Optional[float]:
+    """Extract the first amount in a sentence, converted to dong.
 
     Args:
-        text: Câu người dùng viết.
+        text: What the user wrote.
 
     Returns:
-        Số tiền tính bằng đồng, hoặc None nếu không tìm thấy đơn vị nào.
-        Số trần không kèm đơn vị ("8000") trả về None — xem ``suy_ra_bac``.
+        The amount in dong, or None if no magnitude word was found.
+        A bare number with no unit ("8000") returns None — see ``infer_scale``.
 
     Examples:
-        >>> phan_tich_tien("lương của tôi 10 triệu")
+        >>> parse_money("lương của tôi 10 triệu")
         10000000.0
-        >>> phan_tich_tien("tiền nhà 2,4 triệu")
+        >>> parse_money("tiền nhà 2,4 triệu")
         2400000.0
-        >>> phan_tich_tien("tiền ăn 600 nghìn")
+        >>> parse_money("tiền ăn 600 nghìn")
         600000.0
-        >>> phan_tich_tien("thu nhập 8000") is None
+        >>> parse_money("thu nhập 8000") is None
         True
     """
-    khop = _MAU_TIEN.search(text or "")
-    if not khop:
+    match = _MONEY_PATTERN.search(text or "")
+    if not match:
         return None
-    return _ve_so(khop.group(1)) * BAC[khop.group(2).lower()]
+    return _to_number(match.group(1)) * SCALES[match.group(2).lower()]
 
 
-def suy_ra_bac(gia_tri: Optional[float], cau_goc: str) -> Optional[float]:
-    """Sửa lại giá trị model trích ra, nếu nó lệch bậc so với câu gốc.
+def infer_scale(value: Optional[float], source_text: str) -> Optional[float]:
+    """Correct a model-extracted value when its magnitude disagrees with the sentence.
 
     Args:
-        gia_tri: Số model trả về.
-        cau_goc: Câu gốc của người dùng, để đối chiếu.
+        value: The number the model returned.
+        source_text: The user's original sentence, used for cross-checking.
 
     Returns:
-        Giá trị đã hiệu chỉnh, hoặc chính ``gia_tri`` nếu không có gì đáng ngờ.
+        The corrected value, or ``value`` unchanged if nothing looks suspicious.
 
-    Cách quyết định:
-        Chỉ can thiệp khi câu gốc có đơn vị rõ ràng ("triệu", "nghìn"...) VÀ số
-        model trả về lệch bậc ít nhất 100 lần so với số ta tự phân tích. Ngưỡng
-        rộng như vậy là cố ý: ta muốn bắt lỗi "10 triệu → 10", không muốn tranh
-        cãi với model về chuyện làm tròn.
+    How it decides:
+        It only steps in when the original sentence carries an explicit unit
+        ("triệu", "nghìn", ...) AND the model's number is off by at least a
+        factor of 100 from the one we parsed ourselves. The threshold is
+        deliberately wide: we want to catch "10 triệu → 10", not argue with the
+        model about rounding.
 
     Examples:
-        >>> suy_ra_bac(10, "lương 10 triệu")        # model quên nhân bậc
+        >>> infer_scale(10, "lương 10 triệu")          # model forgot the magnitude
         10000000.0
-        >>> suy_ra_bac(10_000_000, "lương 10 triệu")  # model đã đúng
+        >>> infer_scale(10_000_000, "lương 10 triệu")  # model already correct
         10000000.0
-        >>> suy_ra_bac(8_000_000, "thu nhập 8000000")  # không có đơn vị, giữ nguyên
+        >>> infer_scale(8_000_000, "thu nhập 8000000")  # no unit, leave it alone
         8000000.0
     """
-    if gia_tri is None:
+    if value is None:
         return None
-    tu_cau = phan_tich_tien(cau_goc)
-    if tu_cau is None or tu_cau == 0:
-        return gia_tri
-    if gia_tri == 0:
-        return tu_cau
-    ty_le = tu_cau / gia_tri
-    return tu_cau if ty_le >= 100 or ty_le <= 0.01 else gia_tri
+    from_text = parse_money(source_text)
+    if from_text is None or from_text == 0:
+        return value
+    if value == 0:
+        return from_text
+    ratio = from_text / value
+    return from_text if ratio >= 100 or ratio <= 0.01 else value
 
 
-def dinh_dang(so_tien: float) -> str:
-    """Định dạng tiền theo kiểu Việt Nam, dùng dấu chấm phân cách nghìn.
+def format_vnd(amount: float) -> str:
+    """Format money the Vietnamese way, using dots as thousands separators.
 
     Examples:
-        >>> dinh_dang(8_000_000)
+        >>> format_vnd(8_000_000)
         '8.000.000đ'
-        >>> dinh_dang(0)
+        >>> format_vnd(0)
         '0đ'
     """
-    return f"{so_tien:,.0f}".replace(",", ".") + "đ"
+    return f"{amount:,.0f}".replace(",", ".") + "đ"

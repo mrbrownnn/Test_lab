@@ -1,11 +1,12 @@
-"""Schema đầu ra — KHÔNG SỬA.
+"""Output schemas — DO NOT EDIT.
 
-Model trả về text. Pydantic biến text đó thành dữ liệu dùng được, và **ném lỗi
-khi nó không đúng hình**. Bước validate này chính là ranh giới giữa "AI demo" và
-"AI service": demo tin model, service kiểm model.
+The model returns text. Pydantic turns that text into usable data and **raises
+when it is the wrong shape**. That validation step is the line between an "AI
+demo" and an "AI service": a demo trusts the model, a service checks it.
 
-``model_json_schema()`` của pydantic được nhồi thẳng vào prompt (xem prompts.py),
-nên schema chỉ khai báo một lần và không bao giờ lệch với thứ ta yêu cầu model trả.
+Pydantic's ``model_json_schema()`` is injected straight into the prompt (see
+prompts.py), so the schema is declared once and never drifts from what we ask
+the model to return.
 """
 
 from __future__ import annotations
@@ -15,17 +16,17 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-# ─── Planner: model quyết định BƯỚC TIẾP THEO, không quyết định "trả lời gì" ──
+# ─── Planner: the model decides the NEXT STEP, not "what to say" ─────────────
 #
-# Đây là khác biệt cốt lõi so với một router thường. Router chọn một nhãn rồi
-# backend tự suy ra phải làm gì. Planner nói thẳng ra bước kế tiếp, nên nó có thể
-# xếp NHIỀU tool trong một lượt và biết khi nào workflow đã xong.
+# This is the core difference from a plain router. A router picks a label and the
+# backend infers what to do. A planner states the next step outright, so it can
+# queue MULTIPLE tools in one turn and know when the workflow is finished.
 #
-# Bốn lựa chọn, không có lựa chọn thứ năm:
-#     call_tools  chạy các tool trong `tools`, theo đúng thứ tự đó
-#     ask_user    còn thiếu dữ liệu, hỏi ĐÚNG MỘT thứ
-#     respond     đã đủ, chỉ cần trả lời bằng lời
-#     finish      không còn gì để làm
+# Four choices, there is no fifth:
+#     call_tools  run the tools in `tools`, in exactly that order
+#     ask_user    data is missing, ask for EXACTLY ONE thing
+#     respond     enough is known, a spoken answer is all that is needed
+#     finish      nothing left to do
 class ExecutionPlan(BaseModel):
     goal: str = Field(
         "", description="Muc tieu cua nguoi dung, mot cau ngan. Vd: 'lap ke hoach tiet kiem'"
@@ -44,7 +45,7 @@ class ExecutionPlan(BaseModel):
     )
 
 
-# ─── Router: model quyết định làm gì với câu của người dùng ────────────────
+# ─── Router: the model decides what to do with the user's message ──────────
 class RouterDecision(BaseModel):
     action: Literal["update_profile", "budget", "savings", "debt", "full", "reply"] = Field(
         ..., description="Hành động cần thực hiện"

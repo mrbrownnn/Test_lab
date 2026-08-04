@@ -1,32 +1,35 @@
-"""Observability — Block 4. 5 TODO.
+"""Observability — Block 4. 5 TODOs.
 
-    logger.py   hạ tầng log, request_id, cộng dồn usage    KHÔNG SỬA
-    redact.py   che dữ liệu tài chính khỏi log             TODO 4.1
-    cost.py     quy token ra USD                           TODO 4.2
-    events.py   sự kiện tầng AI: llm_call, agent_step      TODO 4.3, 4.4
-    access.py   một dòng tổng kết mỗi request HTTP         TODO 4.5
+    logger.py   logging infrastructure, request_id, usage accumulator  DO NOT EDIT
+    redact.py   keep financial data out of the logs                    TODO 4.1
+    cost.py     turn tokens into USD                                   TODO 4.2
+    events.py   AI-layer events: llm_call, agent_step                  TODO 4.3, 4.4
+    access.py   one summary line per HTTP request                      TODO 4.5
 
-Phần còn lại của code import từ đây (``from ai_finance_coach import observability as obs``)
-chứ không import thẳng từng module con — đổi cách sắp xếp bên trong không làm
-hỏng chỗ khác.
+The rest of the code imports from here
+(``from ai_finance_coach import observability as obs``) instead of reaching into
+the submodules — rearranging the internals does not break anything else.
 
 ─────────────────────────────────────────────────────────────────────────────
-VÌ SAO CÓ LỚP `_tolerant` BÊN DƯỚI
+WHY THE `_tolerant` LAYER BELOW EXISTS
 ─────────────────────────────────────────────────────────────────────────────
-Code cho sẵn gọi 5 hàm TODO ở 12 chỗ khác nhau: orchestrator gọi `record_step`,
-hai LLM client gọi `record_llm_call`, middleware gọi `log_access`.
+The provided code calls the 5 TODO functions from 12 different places: the
+orchestrator calls `record_step`, both LLM clients call `record_llm_call`, the
+middleware calls `log_access`.
 
-Nếu để `NotImplementedError` bay thẳng ra thì trước khi làm Block 4, MỌI request
-đều trả 500 — kể cả trang chat và những endpoint bạn vừa hoàn thành ở Block 3.
-Bạn sẽ đi debug một thứ không hỏng.
+If `NotImplementedError` were allowed to fly straight out, then before Block 4
+is done EVERY request would return 500 — including the chat page and the
+endpoints you just finished in Block 3. You would go debug something that is not
+broken.
 
-Nên tầng này nuốt đúng một loại lỗi — `NotImplementedError` — rồi in ra một dòng
-`todo_pending` nói rõ TODO nào còn thiếu. Service chạy được từ phút đầu, và bạn
-luôn nhìn thấy mình còn nợ gì.
+So this layer swallows exactly one kind of error — `NotImplementedError` — and
+prints a `todo_pending` line naming the TODO that is still missing. The service
+runs from minute one, and you can always see what you still owe.
 
-Làm xong TODO thì lớp này trong suốt hoàn toàn: không còn ngoại lệ để bắt, không
-còn dòng cảnh báo nào. Nó KHÔNG nuốt bug của bạn — mọi lỗi khác (`KeyError`,
-`TypeError`, sai kiểu trả về...) vẫn nổ bình thường như phải thế.
+Once the TODOs are done this layer is completely transparent: no exception left
+to catch, no warning line left to print. It does NOT swallow your bugs — every
+other error (`KeyError`, `TypeError`, a wrong return type, ...) still blows up
+exactly as it should.
 """
 
 from __future__ import annotations
@@ -41,13 +44,13 @@ from . import redact as _redact
 from .logger import add_usage, log, new_request_id, pop_usage, request_id_var
 
 # ─────────────────────────────────────────────────────────────────────────
-# Báo TODO còn thiếu — mỗi TODO đúng một lần, không spam ra log
+# Report a missing TODO — once per TODO, so it does not spam the log
 # ─────────────────────────────────────────────────────────────────────────
 _warned: set[str] = set()
 
 
 def todo_pending(exc: BaseException) -> None:
-    """In một dòng cảnh báo cho TODO chưa làm. Lặp lại thì im lặng."""
+    """Print one warning line for an unimplemented TODO. Repeats stay silent."""
     marker = str(exc) or "TODO chưa xác định"
     if marker in _warned:
         return
@@ -56,7 +59,7 @@ def todo_pending(exc: BaseException) -> None:
 
 
 def _tolerant(fn: Callable, fallback: Any = None) -> Callable:
-    """Bọc một hàm TODO: chưa làm thì cảnh báo và trả ``fallback``."""
+    """Wrap a TODO function: warn and return ``fallback`` while it is unimplemented."""
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
@@ -70,7 +73,8 @@ def _tolerant(fn: Callable, fallback: Any = None) -> Callable:
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# 5 hàm của Block 4, đã bọc. Chữ ký và giá trị trả về giống hệt bản gốc.
+# The 5 Block 4 functions, wrapped. Same signatures and return values as the
+# originals.
 # ─────────────────────────────────────────────────────────────────────────
 shape_of = _tolerant(_redact.shape_of, fallback=lambda: {"todo": "4.1"})
 estimate_cost = _tolerant(_cost.estimate_cost, fallback=0.0)

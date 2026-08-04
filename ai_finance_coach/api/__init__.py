@@ -1,5 +1,5 @@
-"""Endpoint HTTP.
+"""HTTP endpoints.
 
-    routes.py   /, /chat, /session/{id}   KHÔNG SỬA
+    routes.py   /, /chat, /session/{id}   DO NOT EDIT
     health.py   /healthz, /readyz         ← Block 3
 """

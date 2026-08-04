@@ -1,13 +1,14 @@
-"""Điểm khởi động của service — KHÔNG SỬA.
+"""Service entrypoint — DO NOT EDIT.
 
     uvicorn ai_finance_coach.main:app --reload      # dev
-    python -m ai_finance_coach.main                 # chạy thẳng
+    python -m ai_finance_coach.main                 # run directly
 
-Mở http://localhost:8000 để chat với coach.
-Probe: /healthz và /readyz
+Open http://localhost:8000 to chat with the coach.
+Probes: /healthz and /readyz
 
-File này chỉ làm đúng ba việc: ráp router, gắn middleware, khai báo lifespan.
-Không có logic nghiệp vụ nào ở đây — đó là dấu hiệu của một entrypoint sạch.
+This file does exactly three things: wire up routers, attach middleware, declare
+the lifespan. There is no business logic here — that is the sign of a clean
+entrypoint.
 """
 
 from __future__ import annotations
@@ -33,22 +34,25 @@ from ai_finance_coach.settings import (
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """arm() chạy SAU khi uvicorn cài signal handler của nó — xem runtime/lifecycle.py.
+    """arm() runs AFTER uvicorn installs its own signal handler — see runtime/lifecycle.py.
 
-    Hai `try` bên dưới để service vẫn khởi động được khi TODO 3.2 / 3.3 chưa làm —
-    xem giải thích trong ai_finance_coach/observability/__init__.py. Chưa làm thì bạn mất
-    graceful shutdown (và Block 5 sẽ rớt), nhưng vẫn chat thử được từ phút đầu.
+    The two `try` blocks below keep the service bootable while TODO 3.2 / 3.3 are
+    still unimplemented — see the explanation in
+    ai_finance_coach/observability/__init__.py. Until they are done you lose
+    graceful shutdown (and Block 5 will fail), but you can still chat from minute
+    one.
     """
     try:
         shutdown_guard.arm()
     except NotImplementedError as exc:
         obs.todo_pending(exc)
     except ValueError as exc:
-        # `signal.signal()` chỉ gọi được từ MAIN THREAD. Uvicorn thật luôn chạy
-        # lifespan ở main thread nên không bao giờ vào đây — nhưng TestClient và
-        # notebook thì không, và ta không muốn cả bộ test đổ vì lý do môi trường.
-        # Ghi lại thay vì nuốt im: nếu dòng này xuất hiện trong log PRODUCTION
-        # thì graceful shutdown đang không hoạt động.
+        # `signal.signal()` can only be called from the MAIN THREAD. Real uvicorn
+        # always runs the lifespan on the main thread so this branch never fires
+        # there — but TestClient and notebooks do not, and we do not want the
+        # whole test suite to collapse for an environmental reason.
+        # Record it instead of swallowing it silently: if this line shows up in
+        # PRODUCTION logs, graceful shutdown is not working.
         obs.log("signal_arm_skipped", severity="WARNING", reason=str(exc))
 
     obs.log(
@@ -75,12 +79,12 @@ app = FastAPI(title="AI Financial Coach", version=SERVICE_VERSION, lifespan=life
 
 @app.middleware("http")
 async def request_context(request: Request, call_next):
-    """Gắn request_id, đếm request đang chạy, ghi một dòng access log.
+    """Attach a request_id, count in-flight requests, write one access log line.
 
-    Nhận ``X-Request-Id`` từ client/proxy nếu có (để nối log giữa các tầng), không
-    có thì sinh mới. Trả lại trong response header — ở Block 5, khi một request
-    lỗi giữa lúc redeploy, đây là thứ duy nhất cho biết nó rơi vào container cũ
-    hay container mới.
+    Accepts ``X-Request-Id`` from the client/proxy when present (so logs stitch
+    together across layers) and generates one otherwise. It is echoed back in the
+    response header — in Block 5, when a request fails mid-redeploy, this is the
+    only thing that tells you whether it landed on the old or the new container.
     """
     rid = request.headers.get("X-Request-Id") or obs.new_request_id()
     token = obs.request_id_var.set(rid)
@@ -117,5 +121,6 @@ if __name__ == "__main__":
         print("   Xem .env.example để biết cần key nào.")
         print()
 
-    # Cloud tự gán PORT và KHÔNG cho chọn. Cố định 8000 là deploy fail ở Block 5.
+    # The cloud assigns PORT and does NOT let you pick it. Hardcoding 8000 is a
+    # failed deploy in Block 5.
     uvicorn.run(app, host="0.0.0.0", port=PORT)

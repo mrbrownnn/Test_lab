@@ -1,10 +1,11 @@
-"""Client OpenAI — KHÔNG SỬA. Gọi thẳng HTTP, không qua SDK.
+"""OpenAI client — DO NOT EDIT. Straight HTTP, no SDK.
 
     POST {base}/chat/completions
 
-So với `gemini.py`: cùng một hợp đồng `LLMResult`, khác hoàn toàn về hình dạng
-JSON. Đó chính là lý do lớp trừu tượng ở `base.py` tồn tại — và cũng là lý do nó
-phải mỏng: hai file này khác nhau ~30 dòng, không đáng để dựng một framework.
+Compared with `gemini.py`: same `LLMResult` contract, a completely different
+JSON shape. That is exactly why the abstraction in `base.py` exists — and also
+why it has to stay thin: these two files differ by ~30 lines, which is not worth
+building a framework over.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ class OpenAIClient:
                 prompt_tokens=0, completion_tokens=0, finish_reason=None,
                 error=type(err).__name__,
             )
-            raise LLMError(f"gọi OpenAI thất bại: {err}") from err
+            raise LLMError(f"OpenAI call failed: {err}") from err
 
         if r.status_code >= 400:
             obs.record_llm_call(
@@ -66,7 +67,9 @@ class OpenAIClient:
                 prompt_tokens=0, completion_tokens=0, finish_reason=None,
                 error=f"http_{r.status_code}",
             )
-            raise LLMError(f"OpenAI trả {r.status_code}", status=r.status_code, body=r.text[:500])
+            raise LLMError(
+                f"OpenAI returned {r.status_code}", status=r.status_code, body=r.text[:500]
+            )
 
         data = r.json()
         choice = (data.get("choices") or [{}])[0]

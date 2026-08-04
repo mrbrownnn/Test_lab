@@ -1,11 +1,5 @@
 # Cai dat:  pip install -r requirements.txt
-#
-# CHU Y: file nay chi dung ASCII, khong dau tieng Viet.
-# pip doc file requirements bang locale cua he thong (cp1252 tren Windows),
-# KHONG phai UTF-8. Mot chu co dau o day la moi hoc vien Windows chet ngay o
-# buoc cai dat dau tien voi UnicodeDecodeError. Ghi chu tieng Viet de o README.
-#
-# Khong co SDK cua nha cung cap, khong co framework agent, khong can Node/npm.
+# Hoc vien tao venv trươc khi install requirements nay
 # Service goi thang HTTP API bang httpx va tu phuc vu trang web o
 # ai_finance_coach/web/.
 #

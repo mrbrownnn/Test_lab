@@ -1,10 +1,10 @@
-"""Client Gemini — KHÔNG SỬA. Gọi thẳng HTTP, không qua SDK.
+"""Gemini client — DO NOT EDIT. Straight HTTP, no SDK.
 
     POST {base}/models/{model}:generateContent?key=...
 
-Vì sao gọi HTTP thuần thay vì dùng SDK của nhà cung cấp: bạn nhìn thấy chính xác
-thứ đi qua dây — kể cả `usageMetadata`, thứ Block 4 quy ra tiền. SDK tiện, nhưng
-nó giấu đúng những chi tiết mà một người vận hành cần thấy.
+Why raw HTTP instead of the vendor SDK: you see exactly what goes over the wire
+— including `usageMetadata`, the thing Block 4 turns into money. SDKs are
+convenient, but they hide precisely the details an operator needs to see.
 """
 
 from __future__ import annotations
@@ -50,14 +50,14 @@ class GeminiClient:
                 headers={"Content-Type": "application/json"},
             )
         except httpx.HTTPError as err:
-            # Ghi log CẢ KHI HỎNG. Lệnh gọi thất bại vẫn tốn thời gian của người
-            # dùng, và chuỗi lỗi là thứ duy nhất giải thích được p99 xấu.
+            # Log FAILURES TOO. A failed call still costs the user time, and the
+            # error string is the only thing that explains a bad p99.
             obs.record_llm_call(
                 provider=self.name, model=self.model, duration_ms=elapsed(),
                 prompt_tokens=0, completion_tokens=0, finish_reason=None,
                 error=type(err).__name__,
             )
-            raise LLMError(f"gọi Gemini thất bại: {err}") from err
+            raise LLMError(f"Gemini call failed: {err}") from err
 
         if r.status_code >= 400:
             obs.record_llm_call(
@@ -65,7 +65,9 @@ class GeminiClient:
                 prompt_tokens=0, completion_tokens=0, finish_reason=None,
                 error=f"http_{r.status_code}",
             )
-            raise LLMError(f"Gemini trả {r.status_code}", status=r.status_code, body=r.text[:500])
+            raise LLMError(
+                f"Gemini returned {r.status_code}", status=r.status_code, body=r.text[:500]
+            )
 
         data = r.json()
         candidate = (data.get("candidates") or [{}])[0]

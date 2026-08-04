@@ -1,25 +1,26 @@
-"""Slot filling: mỗi workflow cần biết gì trước khi chạy — KHÔNG SỬA.
+"""Slot filling: what each workflow needs before it can run — DO NOT EDIT.
 
-Không có tầng này thì hội thoại đứt ở đúng chỗ khó chịu nhất::
+Without this layer the conversation breaks at the most annoying possible point::
 
-    người dùng: "lên kế hoạch giùm tôi"
-    bot:        "chi tiêu hàng tháng của bạn bao nhiêu?"
-    người dùng: "4 triệu"
-    bot:        "Cảm ơn, tôi sẽ dùng thông tin này để giúp bạn."   ← rồi dừng
-    người dùng: "rồi kế hoạch của tao đâu"
+    user: "lên kế hoạch giùm tôi"
+    bot:  "chi tiêu hàng tháng của bạn bao nhiêu?"
+    user: "4 triệu"
+    bot:  "Cảm ơn, tôi sẽ dùng thông tin này để giúp bạn."   ← and then stops
+    user: "rồi kế hoạch của tao đâu"
 
-Bot hỏi một thứ, nhận được thứ đó, rồi quên mất mình hỏi để làm gì. Người dùng
-phải tự nhắc lại yêu cầu ban đầu — đúng thứ mà cả tầng ngữ cảnh sinh ra để tránh.
+The bot asks for something, gets it, and forgets why it asked. The user has to
+restate their original request — exactly what the whole context layer exists to
+prevent.
 
-BA VIỆC FILE NÀY LÀM
+THREE THINGS THIS FILE DOES
 
-    con_thieu()      workflow này còn thiếu dữ liệu gì
-    du_dieu_kien()   đã đủ để chạy chưa
-    mo_ta_slot()     gọi tên slot bằng tiếng người, để đưa vào prompt
+    missing_slots()   what this workflow is still missing
+    is_ready()        whether there is enough to run
+    slot_label()      name a slot in human words, for the prompt
 
-Bên gọi (``orchestrator``) dùng chúng để quyết định: sau khi cập nhật hồ sơ, nếu
-workflow đang dở đã đủ dữ liệu thì CHẠY LUÔN trong cùng lượt đó, không bắt người
-dùng gõ thêm một câu nữa.
+The caller (``orchestrator``) uses them to decide: after updating the profile, if
+the in-flight workflow now has enough data, RUN IT in the same turn instead of
+making the user type another message.
 """
 
 from __future__ import annotations
@@ -27,42 +28,42 @@ from __future__ import annotations
 from typing import Any
 
 # ═══════════════════════════════════════════════════════════════════════════
-# HAI MỨC SLOT — đây là chỗ quyết định chatbot có biến thành biểu mẫu hay không
+# TWO SLOT TIERS — this is where it is decided whether the chatbot turns into a form
 # ═══════════════════════════════════════════════════════════════════════════
 #
-# TỐI THIỂU: đủ để nói được MỘT ĐIỀU CÓ ÍCH. Thiếu thì mới được phép hỏi.
-# TỐI ƯU:    có thì lời khuyên sắc hơn, không có vẫn trả lời được.
+# MINIMUM:  enough to say ONE USEFUL THING. Only when it is missing may we ask.
+# OPTIONAL: nice to have — the advice gets sharper, but we can answer without it.
 #
-# Vì sao phải tách:
+# Why they have to be separate:
 #
-#     người dùng: "tiết kiệm 1 tỷ, nợ 200 triệu, lãi 6.5%, thu nhập 20 triệu"
-#     bot:        "cho tôi biết khoản trả tối thiểu"        ← rồi dừng
+#     user: "tiết kiệm 1 tỷ, nợ 200 triệu, lãi 6.5%, thu nhập 20 triệu"
+#     bot:  "cho tôi biết khoản trả tối thiểu"        ← and then stops
 #
-# Người dùng vừa đưa bốn con số và không nhận lại được gì. Gộp mọi slot vào một
-# danh sách "bắt buộc" là biến trợ lý thành biểu mẫu khảo sát: hỏi cho đủ rồi
-# mới chịu trả lời. Với thu nhập 20 triệu ta đã nói được về tỉ lệ tiết kiệm,
-# thứ tự ưu tiên trả nợ, thời gian ước tính — hỏi thêm là để TỐI ƯU, không phải
-# để BẮT ĐẦU.
+# The user just supplied four numbers and got nothing back. Lumping every slot
+# into one "required" list turns the assistant into a survey form: ask until the
+# form is full, only then answer. With an income of 20 million we can already
+# talk about savings rate, debt priority and estimated timelines — asking more is
+# for OPTIMISING, not for STARTING.
 #
-# Thứ tự trong danh sách là thứ tự nên hỏi. Bot chỉ hỏi MỘT slot mỗi lượt.
-SLOT_TOI_THIEU: dict[str, list[str]] = {
+# List order is the order to ask in. The bot asks for ONE slot per turn.
+MINIMUM_SLOTS: dict[str, list[str]] = {
     "savings": ["monthly_income"],
     "budget": ["expenses"],
     "debt": ["debts"],
     "full": ["monthly_income"],
 }
 
-SLOT_TOI_UU: dict[str, list[str]] = {
+OPTIONAL_SLOTS: dict[str, list[str]] = {
     "savings": ["expenses", "savings_goal", "goal_months"],
     "budget": ["monthly_income"],
     "debt": ["monthly_income", "expenses"],
     "full": ["expenses", "debts"],
 }
 
-# Giữ tên cũ cho code đã tham chiếu tới nó.
-SLOT_BAT_BUOC = SLOT_TOI_THIEU
+# Legacy alias kept for code that already referenced it.
+REQUIRED_SLOTS = MINIMUM_SLOTS
 
-_MO_TA = {
+_SLOT_LABELS = {
     "monthly_income": "thu nhập hàng tháng",
     "expenses": "chi tiêu hàng tháng",
     "savings_goal": "mục tiêu tiết kiệm",
@@ -71,114 +72,117 @@ _MO_TA = {
 }
 
 
-def _da_co(profile: dict, slot: str) -> bool:
-    """Slot này đã có dữ liệu dùng được chưa?
+def _has_value(profile: dict, slot: str) -> bool:
+    """Does this slot hold usable data yet?
 
-    Số 0 và tập rỗng đều tính là CHƯA có: thu nhập 0 không phải một câu trả lời,
-    nó là giá trị mặc định của hồ sơ trắng.
+    Zero and empty collections both count as NOT filled: an income of 0 is not an
+    answer, it is the default value of a blank profile.
     """
-    gia_tri: Any = profile.get(slot)
-    if isinstance(gia_tri, (dict, list)):
-        return len(gia_tri) > 0
-    return bool(gia_tri)
+    value: Any = profile.get(slot)
+    if isinstance(value, (dict, list)):
+        return len(value) > 0
+    return bool(value)
 
 
-def con_thieu(intent: str, profile: dict) -> list[str]:
-    """Slot TỐI THIỂU còn thiếu — thiếu cái này thì chưa nói được gì có ích.
+def missing_slots(intent: str, profile: dict) -> list[str]:
+    """MINIMUM slots still missing — without these there is nothing useful to say.
 
     Args:
-        intent: ``"savings"``, ``"budget"``, ``"debt"`` hoặc ``"full"``.
-        profile: Hồ sơ tài chính hiện tại.
+        intent: ``"savings"``, ``"budget"``, ``"debt"`` or ``"full"``.
+        profile: The current financial profile.
 
     Returns:
-        Danh sách tên slot, theo thứ tự nên hỏi. Rỗng nghĩa là đã đủ để chạy.
+        Slot names, in the order they should be asked for. Empty means there is
+        enough to run.
 
     Examples:
-        >>> con_thieu("savings", {"monthly_income": 0})
+        >>> missing_slots("savings", {"monthly_income": 0})
         ['monthly_income']
-        >>> con_thieu("savings", {"monthly_income": 8000000})
+        >>> missing_slots("savings", {"monthly_income": 8000000})
         []
     """
-    return [s for s in SLOT_TOI_THIEU.get(intent, []) if not _da_co(profile, s)]
+    return [s for s in MINIMUM_SLOTS.get(intent, []) if not _has_value(profile, s)]
 
 
-def co_the_tot_hon(intent: str, profile: dict) -> list[str]:
-    """Slot TỐI ƯU còn thiếu — có thêm thì lời khuyên sắc hơn.
+def improvable_slots(intent: str, profile: dict) -> list[str]:
+    """OPTIONAL slots still missing — supplying them sharpens the advice.
 
-    Dùng cho câu hỏi đuôi *"để tối ưu hơn, bạn cho tôi biết..."* — hỏi SAU khi
-    đã đưa ra giá trị, không phải hỏi thay cho việc đưa ra giá trị.
+    Used for the trailing *"để tối ưu hơn, bạn cho tôi biết..."* question — asked
+    AFTER delivering value, not instead of delivering it.
 
     Examples:
-        >>> co_the_tot_hon("savings", {"monthly_income": 8000000})
+        >>> improvable_slots("savings", {"monthly_income": 8000000})
         ['expenses', 'savings_goal', 'goal_months']
     """
-    return [s for s in SLOT_TOI_UU.get(intent, []) if not _da_co(profile, s)]
+    return [s for s in OPTIONAL_SLOTS.get(intent, []) if not _has_value(profile, s)]
 
 
-def du_dieu_kien(intent: str, profile: dict) -> bool:
-    """Đã đủ để nói được điều gì có ích chưa?
+def is_ready(intent: str, profile: dict) -> bool:
+    """Is there enough to say something useful yet?
 
-    Đây KHÔNG phải "đã có đủ mọi thứ chưa". Chờ đủ mọi thứ mới trả lời là biến
-    trợ lý thành biểu mẫu — xem chú thích ở đầu file.
+    This is NOT "do we have everything". Waiting for everything before answering
+    turns the assistant into a form — see the note at the top of this file.
     """
-    return intent in SLOT_TOI_THIEU and not con_thieu(intent, profile)
+    return intent in MINIMUM_SLOTS and not missing_slots(intent, profile)
 
 
-def mo_ta_slot(slot: str) -> str:
-    """Tên slot bằng tiếng người, để nhét vào prompt hoặc câu hỏi."""
-    return _MO_TA.get(slot, slot)
+def slot_label(slot: str) -> str:
+    """The slot's name in human words, for a prompt or a question."""
+    return _SLOT_LABELS.get(slot, slot)
 
 
-def mo_ta_con_thieu(intent: str, profile: dict) -> str:
-    """Một dòng mô tả tình trạng thu thập, dùng cho prompt của router.
+def describe_missing(intent: str, profile: dict) -> str:
+    """A one-line status of data collection, for the router prompt.
 
     Returns:
-        Chuỗi rỗng nếu intent không có slot nào cần, ngược lại là mô tả đã/còn.
+        Empty string if the intent needs no slots, otherwise a have/still-missing
+        description.
 
     Examples:
-        >>> mo_ta_con_thieu("budget", {"monthly_income": 8000000, "expenses": {}})
+        >>> describe_missing("budget", {"monthly_income": 8000000, "expenses": {}})
         'workflow=budget | đã có: thu nhập hàng tháng | còn thiếu: chi tiêu hàng tháng'
     """
-    can = SLOT_BAT_BUOC.get(intent)
-    if not can:
+    required = REQUIRED_SLOTS.get(intent)
+    if not required:
         return ""
-    thieu = con_thieu(intent, profile)
-    da_co = [s for s in can if s not in thieu]
+    missing = missing_slots(intent, profile)
+    filled = [s for s in required if s not in missing]
 
-    phan = [f"workflow={intent}"]
-    if da_co:
-        phan.append("đã có: " + ", ".join(mo_ta_slot(s) for s in da_co))
-    if thieu:
-        phan.append("còn thiếu: " + ", ".join(mo_ta_slot(s) for s in thieu))
+    parts = [f"workflow={intent}"]
+    if filled:
+        parts.append("đã có: " + ", ".join(slot_label(s) for s in filled))
+    if missing:
+        parts.append("còn thiếu: " + ", ".join(slot_label(s) for s in missing))
     else:
-        phan.append("ĐỦ DỮ LIỆU — chạy ngay, đừng hỏi thêm")
-    return " | ".join(phan)
+        parts.append("ĐỦ DỮ LIỆU — chạy ngay, đừng hỏi thêm")
+    return " | ".join(parts)
 
 
-def cau_hoi_toi_uu(intent: str, profile: dict) -> str:
-    """Một câu hỏi đuôi, hỏi tối đa HAI slot tối ưu còn thiếu.
+def optimization_question(intent: str, profile: dict) -> str:
+    """A trailing question asking for at most TWO missing optional slots.
 
     Returns:
-        Chuỗi rỗng nếu không thiếu gì. Ngược lại là câu mời bổ sung, đặt SAU
-        phần kết quả.
+        Empty string when nothing is missing. Otherwise an invitation to supply
+        more, placed AFTER the results.
 
-    Lưu ý:
-        Tối đa hai thứ. Liệt kê bốn thứ cần bổ sung ngay dưới một kế hoạch là
-        làm người đọc thấy kế hoạch đó chưa dùng được — ngược hẳn ý định.
+    Note:
+        Two things at most. Listing four missing items directly under a plan
+        makes the reader feel the plan is not usable yet — the exact opposite of
+        the intent.
     """
-    thieu = co_the_tot_hon(intent, profile)[:2]
-    if not thieu:
+    missing = improvable_slots(intent, profile)[:2]
+    if not missing:
         return ""
-    ten = " và ".join(mo_ta_slot(s) for s in thieu)
-    return f"Để tối ưu hơn, bạn cho mình biết thêm {ten} nhé."
+    names = " và ".join(slot_label(s) for s in missing)
+    return f"Để tối ưu hơn, bạn cho mình biết thêm {names} nhé."
 
 
-# Dữ kiện nào vừa được khai thì gợi ý workflow nào.
+# Which workflow a freshly supplied fact suggests.
 #
-# Người dùng nói "tôi muốn tiết kiệm 1 tỷ" là họ xin một kế hoạch, không phải xin
-# lưu một con số. Thiếu bảng này thì planner ghi nhận mục tiêu rồi hỏi tiếp thời
-# hạn — và người dùng nhận lại đúng một câu hỏi.
-GOI_Y_TU_SLOT: dict[str, str] = {
+# A user saying "tôi muốn tiết kiệm 1 tỷ" is asking for a plan, not asking us to
+# store a number. Without this table the planner records the goal and then asks
+# for the deadline — and the user gets back exactly one question.
+SLOT_TO_WORKFLOW: dict[str, str] = {
     "savings_goal": "savings",
     "goal_months": "savings",
     "debts": "debt",
@@ -186,24 +190,25 @@ GOI_Y_TU_SLOT: dict[str, str] = {
 }
 
 
-def workflow_vua_mo_khoa(slot_vua_khai: list[str], profile: dict) -> str:
-    """Dữ kiện vừa khai có mở khóa được workflow nào không?
+def workflow_unlocked_by(filled_slots: list[str], profile: dict) -> str:
+    """Do the facts just supplied unlock any workflow?
 
     Args:
-        slot_vua_khai: Tên các trường vừa được ghi vào hồ sơ ở lượt này.
-        profile: Hồ sơ SAU khi đã ghi.
+        filled_slots: Names of the fields written into the profile this turn.
+        profile: The profile AFTER the write.
 
     Returns:
-        Tên workflow nên chạy ngay, hoặc chuỗi rỗng nếu chưa đủ.
+        The name of the workflow to run right now, or an empty string if there is
+        still not enough.
 
     Examples:
-        >>> workflow_vua_mo_khoa(["savings_goal"], {"monthly_income": 20000000})
+        >>> workflow_unlocked_by(["savings_goal"], {"monthly_income": 20000000})
         'savings'
-        >>> workflow_vua_mo_khoa(["savings_goal"], {"monthly_income": 0})
+        >>> workflow_unlocked_by(["savings_goal"], {"monthly_income": 0})
         ''
     """
-    for slot in slot_vua_khai:
-        wf = GOI_Y_TU_SLOT.get(slot)
-        if wf and du_dieu_kien(wf, profile):
-            return wf
+    for slot in filled_slots:
+        workflow = SLOT_TO_WORKFLOW.get(slot)
+        if workflow and is_ready(workflow, profile):
+            return workflow
     return ""
