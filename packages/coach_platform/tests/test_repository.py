@@ -9,17 +9,16 @@ terminates and reads as a frontend hang.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from coach_platform.models import Message, Session, TurnStatus, User
+from coach_platform.models import Session, TurnStatus, User
 from coach_platform.repository import (
     SessionRepository,
     TurnRepository,
     UsageRepository,
 )
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class TestSessionOwnership:
@@ -52,8 +51,7 @@ class TestSessionState:
         await repo.save_state(session_row, state)
         await db.flush()
 
-        loaded = await repo.load_state(
-            session_row, history_limit=16, idle_timeout_s=1800)
+        loaded = await repo.load_state(session_row, history_limit=16, idle_timeout_s=1800)
 
         assert loaded["profile"]["monthly_income"] == 20_000_000
         assert loaded["intent"] == "savings"
@@ -67,36 +65,30 @@ class TestSessionState:
         )
         await db.flush()
 
-        loaded = await repo.load_state(
-            session_row, history_limit=16, idle_timeout_s=1800)
+        loaded = await repo.load_state(session_row, history_limit=16, idle_timeout_s=1800)
 
         assert [m["content"] for m in loaded["history"]] == ["một", "hai", "ba"]
 
     async def test_history_is_capped_to_the_newest_n(self, db, session_row):
         repo = SessionRepository(db)
-        await repo.append_messages(
-            session_row.id, [("user", str(i)) for i in range(20)])
+        await repo.append_messages(session_row.id, [("user", str(i)) for i in range(20)])
         await db.flush()
 
-        loaded = await repo.load_state(
-            session_row, history_limit=5, idle_timeout_s=1800)
+        loaded = await repo.load_state(session_row, history_limit=5, idle_timeout_s=1800)
 
         assert len(loaded["history"]) == 5
         assert loaded["history"][-1]["content"] == "19", "newest message was dropped"
 
-    async def test_idle_session_returns_empty_history_but_keeps_the_profile(
-        self, db, session_row
-    ):
+    async def test_idle_session_returns_empty_history_but_keeps_the_profile(self, db, session_row):
         # Going to lunch must not delete what the user told us about their
         # finances. What resets is the conversation, not the record.
         repo = SessionRepository(db)
         await repo.save_state(session_row, {"profile": {"monthly_income": 9_000_000}})
         await repo.append_messages(session_row.id, [("user", "cũ")])
-        session_row.last_seen_at = datetime.now(timezone.utc) - timedelta(hours=5)
+        session_row.last_seen_at = datetime.now(UTC) - timedelta(hours=5)
         await db.flush()
 
-        loaded = await repo.load_state(
-            session_row, history_limit=16, idle_timeout_s=1800)
+        loaded = await repo.load_state(session_row, history_limit=16, idle_timeout_s=1800)
 
         assert loaded["history"] == []
         assert loaded["profile"]["monthly_income"] == 9_000_000
@@ -104,8 +96,11 @@ class TestSessionState:
     async def test_purge_removes_only_stale_sessions(self, db, user):
         fresh = Session(id=uuid.uuid4(), user_id=user.id, profile={}, tool_results={})
         stale = Session(
-            id=uuid.uuid4(), user_id=user.id, profile={}, tool_results={},
-            last_seen_at=datetime.now(timezone.utc) - timedelta(days=90),
+            id=uuid.uuid4(),
+            user_id=user.id,
+            profile={},
+            tool_results={},
+            last_seen_at=datetime.now(UTC) - timedelta(days=90),
         )
         db.add_all([fresh, stale])
         await db.flush()
@@ -120,12 +115,18 @@ class TestTurnIdempotency:
     async def test_same_key_returns_the_existing_turn(self, db, user, session_row):
         repo = TurnRepository(db)
         first, created_first = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="phân tích giúp tôi", idempotency_key="key-1",
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="phân tích giúp tôi",
+            idempotency_key="key-1",
         )
         second, created_second = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r2",
-            user_message="phân tích giúp tôi", idempotency_key="key-1",
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r2",
+            user_message="phân tích giúp tôi",
+            idempotency_key="key-1",
         )
 
         assert created_first is True
@@ -135,11 +136,19 @@ class TestTurnIdempotency:
     async def test_different_keys_create_different_turns(self, db, user, session_row):
         repo = TurnRepository(db)
         a, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key="key-1")
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key="key-1",
+        )
         b, created = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r2",
-            user_message="y", idempotency_key="key-2")
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r2",
+            user_message="y",
+            idempotency_key="key-2",
+        )
 
         assert created is True
         assert a.id != b.id
@@ -147,11 +156,19 @@ class TestTurnIdempotency:
     async def test_no_key_always_creates(self, db, user, session_row):
         repo = TurnRepository(db)
         a, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key=None,
+        )
         b, created = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r2",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r2",
+            user_message="x",
+            idempotency_key=None,
+        )
 
         assert created is True
         assert a.id != b.id
@@ -160,18 +177,25 @@ class TestTurnIdempotency:
         other = User(id=uuid.uuid4(), subject="sub-9", issuer="dev")
         db.add(other)
         await db.flush()
-        other_session = Session(
-            id=uuid.uuid4(), user_id=other.id, profile={}, tool_results={})
+        other_session = Session(id=uuid.uuid4(), user_id=other.id, profile={}, tool_results={})
         db.add(other_session)
         await db.flush()
 
         repo = TurnRepository(db)
         await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key="shared")
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key="shared",
+        )
         _, created = await repo.claim_or_create(
-            user_id=other.id, session_id=other_session.id, request_id="r2",
-            user_message="x", idempotency_key="shared")
+            user_id=other.id,
+            session_id=other_session.id,
+            request_id="r2",
+            user_message="x",
+            idempotency_key="shared",
+        )
 
         assert created is True, "one client's key blocked another client's turn"
 
@@ -182,8 +206,12 @@ class TestTurnClaiming:
         # is normal. Both PAYING for it is not.
         repo = TurnRepository(db)
         turn, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key=None,
+        )
         await db.flush()
 
         assert await repo.mark_running(turn.id) is True
@@ -192,8 +220,12 @@ class TestTurnClaiming:
     async def test_claiming_increments_attempts(self, db, user, session_row):
         repo = TurnRepository(db)
         turn, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key=None,
+        )
         await db.flush()
         await repo.mark_running(turn.id)
         await db.refresh(turn)
@@ -206,11 +238,15 @@ class TestTurnClaiming:
         # Without the sweep the client's stream never terminates.
         repo = TurnRepository(db)
         turn, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key=None,
+        )
         await db.flush()
         await repo.mark_running(turn.id)
-        turn.started_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        turn.started_at = datetime.now(UTC) - timedelta(hours=1)
         await db.flush()
 
         assert await repo.reclaim_stalled(running_longer_than_s=300) == 1
@@ -221,8 +257,12 @@ class TestTurnClaiming:
     async def test_healthy_running_turns_are_left_alone(self, db, user, session_row):
         repo = TurnRepository(db)
         turn, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key=None,
+        )
         await db.flush()
         await repo.mark_running(turn.id)
         await db.flush()
@@ -234,8 +274,12 @@ class TestTurnEvents:
     async def test_sequence_is_assigned_server_side(self, db, user, session_row):
         repo = TurnRepository(db)
         turn, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key=None,
+        )
         await db.flush()
 
         for kind in ("step", "step", "done"):
@@ -247,8 +291,12 @@ class TestTurnEvents:
     async def test_replay_returns_only_what_was_missed(self, db, user, session_row):
         repo = TurnRepository(db)
         turn, _ = await repo.claim_or_create(
-            user_id=user.id, session_id=session_row.id, request_id="r1",
-            user_message="x", idempotency_key=None)
+            user_id=user.id,
+            session_id=session_row.id,
+            request_id="r1",
+            user_message="x",
+            idempotency_key=None,
+        )
         await db.flush()
         for i in range(5):
             await repo.append_event(turn.id, kind="step", payload={"i": i})
@@ -263,14 +311,18 @@ class TestUsageLedger:
         repo = UsageRepository(db)
         for _ in range(3):
             await repo.record(
-                user_id=user.id, turn_id=None, provider="gemini",
-                model="gemini-2.5-flash", step_name="router",
-                prompt_tokens=1000, completion_tokens=500, usd_cost=0.002,
+                user_id=user.id,
+                turn_id=None,
+                provider="gemini",
+                model="gemini-2.5-flash",
+                step_name="router",
+                prompt_tokens=1000,
+                completion_tokens=500,
+                usd_cost=0.002,
             )
         await db.flush()
 
-        totals = await repo.spend_since(
-            user.id, datetime.now(timezone.utc) - timedelta(days=1))
+        totals = await repo.spend_since(user.id, datetime.now(UTC) - timedelta(days=1))
 
         assert totals["llm_calls"] == 3
         assert totals["tokens"] == 4500
@@ -279,12 +331,17 @@ class TestUsageLedger:
     async def test_spend_outside_the_window_is_excluded(self, db, user):
         repo = UsageRepository(db)
         await repo.record(
-            user_id=user.id, turn_id=None, provider="gemini", model="m",
-            step_name="router", prompt_tokens=1000, completion_tokens=0,
-            usd_cost=0.002)
+            user_id=user.id,
+            turn_id=None,
+            provider="gemini",
+            model="m",
+            step_name="router",
+            prompt_tokens=1000,
+            completion_tokens=0,
+            usd_cost=0.002,
+        )
         await db.flush()
 
-        totals = await repo.spend_since(
-            user.id, datetime.now(timezone.utc) + timedelta(minutes=1))
+        totals = await repo.spend_since(user.id, datetime.now(UTC) + timedelta(minutes=1))
 
         assert totals["llm_calls"] == 0

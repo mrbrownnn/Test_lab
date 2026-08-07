@@ -22,8 +22,9 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Optional, Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -142,17 +143,15 @@ class PubSubQueue:
         project_id: str,
         topic: str,
         subscription: str,
-        publisher: Optional[Any] = None,
-        subscriber: Optional[Any] = None,
+        publisher: Any | None = None,
+        subscriber: Any | None = None,
     ) -> None:
         from google.cloud import pubsub_v1  # imported lazily: tests never need it
 
         self._publisher = publisher or pubsub_v1.PublisherClient()
         self._subscriber = subscriber or pubsub_v1.SubscriberClient()
         self._topic_path = self._publisher.topic_path(project_id, topic)
-        self._subscription_path = self._subscriber.subscription_path(
-            project_id, subscription
-        )
+        self._subscription_path = self._subscriber.subscription_path(project_id, subscription)
 
     async def publish(self, job: TurnJob) -> str:
         future = self._publisher.publish(

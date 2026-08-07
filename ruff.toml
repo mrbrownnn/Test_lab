@@ -1,0 +1,31 @@
+# One lint config for the whole monorepo. Per-package configs drift, and a rule
+# enabled in the core but not the services means the boundary between them is
+# also a boundary in code style.
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF"]
+ignore = [
+    # Line length is checked by the formatter, which knows about strings and
+    # comments; E501 flags prose in docstrings that is fine where it is.
+    "E501",
+    # The product speaks Vietnamese. These rules flag legitimate Vietnamese
+    # characters as "ambiguous" against their Latin lookalikes, which here is
+    # every second line of user-facing copy.
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[lint.per-file-ignores]
+# The Lua sources are long assigned strings; S105 reads those as credentials.
+"**/limits.py" = ["S105"]
+# assert is what a test is made of.
+"**/tests/**" = ["S101", "S607", "RUF015"]
+# Reaching into a private helper to test it directly is correct here: the
+# alternative is testing it through three layers that obscure what failed.
+"**/tests/test_*.py" = ["S101", "SLF001"]
+
+[format]
+docstring-code-format = true

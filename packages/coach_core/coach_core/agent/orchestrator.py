@@ -22,22 +22,18 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any, Literal, Optional, Sequence, TypeVar, cast
+from collections.abc import Sequence
+from typing import Any, Literal, TypeVar, cast
 
 from pydantic import BaseModel, ValidationError
 
-from coach_core import obs
-from coach_core import reasoning
+from coach_core import obs, reasoning
 from coach_core import security as sec
 from coach_core.llm import LLMError, get_client
 from coach_core.settings import settings
 
 from . import conversation as conv
-from . import crosscheck
-from . import money
-from . import reflection
-from . import slots
-from . import summary
+from . import crosscheck, money, reflection, slots, summary
 from .profile import get_session, update_profile
 from .prompts import (
     BUDGET_SYSTEM,
@@ -66,7 +62,7 @@ ANALYSTS = {
 }
 
 
-def _expenses_as_items(expenses: Optional[dict]) -> list[dict[str, Any]]:
+def _expenses_as_items(expenses: dict | None) -> list[dict[str, Any]]:
     """Turn ``{"Nhà": 2_400_000}`` into ``[{"name": "Nhà", "amount": 2400000}]``.
 
     The cross-checker works on lists of items because that is the shape debts
@@ -82,14 +78,14 @@ def _expenses_as_items(expenses: Optional[dict]) -> list[dict[str, Any]]:
     ]
 
 
-def _items_as_expenses(items: list[dict[str, Any]]) -> Optional[dict]:
+def _items_as_expenses(items: list[dict[str, Any]]) -> dict | None:
     """Inverse of :func:`_expenses_as_items`."""
     if not items:
         return None
     return {item["name"]: item["amount"] for item in items}
 
 
-def _parse_json(text: str, model: type[SchemaT]) -> Optional[SchemaT]:
+def _parse_json(text: str, model: type[SchemaT]) -> SchemaT | None:
     """Force the model's text onto a pydantic schema.
 
     Strips ``` fences before parsing: a model told to "return JSON only" still
@@ -148,7 +144,7 @@ def _context_block(session: dict, include: list[str], nonce: str) -> str:
     return "\n\n".join(blocks)
 
 
-async def _run_analyst(session: dict, kind: str, step: int, nonce: str) -> tuple[str, Optional[dict]]:
+async def _run_analyst(session: dict, kind: str, step: int, nonce: str) -> tuple[str, dict | None]:
     """Run one analyst. Returns (status, validated result)."""
     system, schema = ANALYSTS[kind]
     prior = {"budget": [], "savings": ["budget"], "debt": ["budget", "savings"]}[kind]
@@ -160,16 +156,19 @@ async def _run_analyst(session: dict, kind: str, step: int, nonce: str) -> tuple
         )
     except LLMError as err:
         obs.record_step(
-            step=step, name=kind,
+            step=step,
+            name=kind,
             duration_ms=round((time.perf_counter() - started) * 1000, 1),
-            status="llm_error", detail={"error": str(err)[:200]},
+            status="llm_error",
+            detail={"error": str(err)[:200]},
         )
         return "llm_error", None
 
     parsed = _parse_json(result.text, schema)
     status = "ok" if parsed else "schema_invalid"
     obs.record_step(
-        step=step, name=kind,
+        step=step,
+        name=kind,
         duration_ms=round((time.perf_counter() - started) * 1000, 1),
         status=status,
         detail={"chars": len(result.text or ""), "finish_reason": result.finish_reason},
@@ -189,11 +188,14 @@ async def _run_analyst(session: dict, kind: str, step: int, nonce: str) -> tuple
     texts, amounts = _source_material(session)
     flags = crosscheck.check_analyst_amounts(payload, texts, amounts)
     if not flags.ok:
-        obs.record_step(step=step, name=f"{kind}_crosscheck", duration_ms=0.0,
-                        status="flagged", detail=flags.as_log_fields())
-        session.setdefault("_crosscheck_flags", []).extend(
-            d.field_path for d in flags.flagged
+        obs.record_step(
+            step=step,
+            name=f"{kind}_crosscheck",
+            duration_ms=0.0,
+            status="flagged",
+            detail=flags.as_log_fields(),
         )
+        session.setdefault("_crosscheck_flags", []).extend(d.field_path for d in flags.flagged)
 
     session[kind] = payload
     return "ok", payload
@@ -226,8 +228,7 @@ def _source_material(session: dict) -> tuple[list[str], list[float]]:
         if debt.get("amount"):
             amounts.append(float(debt["amount"]))
     amounts.extend(
-        float(a) for a in (profile.get("expenses") or {}).values()
-        if isinstance(a, (int, float))
+        float(a) for a in (profile.get("expenses") or {}).values() if isinstance(a, (int, float))
     )
     return texts, amounts
 
@@ -262,8 +263,9 @@ async def _run_tool_chain(
     # 3, 4, 5 and a budget of 4, a "full" analysis silently dropped its third
     # analyst as `skipped_max_steps` on every single turn. Nothing failed, the
     # answer was simply missing a third of itself.
-    spent = 1 + sum(1 for s in steps
-                    if s.get("name") in ANALYSTS and s.get("status") != "skipped_max_steps")
+    spent = 1 + sum(
+        1 for s in steps if s.get("name") in ANALYSTS and s.get("status") != "skipped_max_steps"
+    )
 
     for index, kind in enumerate([k for k in tools_to_run if k in ANALYSTS], start=from_step):
         if kind in already_run:
@@ -329,7 +331,7 @@ def _stage_notes(session: dict, tools_run: list[str]) -> dict[str, str]:
     return notes
 
 
-async def _write_answer(report, nonce: str, steps: list) -> Optional[str]:
+async def _write_answer(report, nonce: str, steps: list) -> str | None:
     """Layer 8 — have the model phrase the finished advice.
 
     Args:
@@ -360,14 +362,14 @@ async def _write_answer(report, nonce: str, steps: list) -> Optional[str]:
     started = time.perf_counter()
 
     try:
-        result = await get_client().complete(
-            system=RESPONSE_SYSTEM, user=block, json_mode=False
-        )
+        result = await get_client().complete(system=RESPONSE_SYSTEM, user=block, json_mode=False)
     except LLMError as err:
         obs.record_step(
-            step=settings().max_analysis_calls + 2, name="respond",
+            step=settings().max_analysis_calls + 2,
+            name="respond",
             duration_ms=round((time.perf_counter() - started) * 1000, 1),
-            status="llm_error", detail={"error": str(err)[:200]},
+            status="llm_error",
+            detail={"error": str(err)[:200]},
         )
         steps.append({"name": "respond", "status": "llm_error"})
         return None
@@ -377,15 +379,18 @@ async def _write_answer(report, nonce: str, steps: list) -> Optional[str]:
     status = "ok" if not problems else ("empty" if problems == ["empty"] else "numbers_changed")
 
     obs.record_step(
-        step=settings().max_analysis_calls + 2, name="respond",
+        step=settings().max_analysis_calls + 2,
+        name="respond",
         duration_ms=round((time.perf_counter() - started) * 1000, 1),
         status=status,
         # Failure CODES, not the amounts they refer to — every one of those is
         # the user's money. "amount_relabelled" is enough to investigate with.
-        detail={"chars": len(text),
-                "problems": [p.split(":", 1)[0] for p in problems],
-                "problem_count": len(problems),
-                "finish_reason": result.finish_reason},
+        detail={
+            "chars": len(text),
+            "problems": [p.split(":", 1)[0] for p in problems],
+            "problem_count": len(problems),
+            "finish_reason": result.finish_reason,
+        },
     )
     steps.append({"name": "respond", "status": status})
     return text if status == "ok" else None
@@ -426,19 +431,28 @@ async def _replan(
         steps.append({"name": "replan", "status": "schema_invalid"})
         return []
 
-    tools_to_run = list(replanned.plan.tools) if (replanned.plan and replanned.plan.tools) else (
-        ["budget", "savings", "debt"] if replanned.action == "full"
-        else [replanned.action] if replanned.action in ANALYSTS else []
+    tools_to_run = (
+        list(replanned.plan.tools)
+        if (replanned.plan and replanned.plan.tools)
+        else (
+            ["budget", "savings", "debt"]
+            if replanned.action == "full"
+            else [replanned.action]
+            if replanned.action in ANALYSTS
+            else []
+        )
     )
     steps.append({"name": "replan", "status": "ok", "tools": tools_to_run})
     if not tools_to_run:
         return []
-    return await _run_tool_chain(session, tools_to_run, steps, nonce, from_step=settings().max_analysis_calls)
+    return await _run_tool_chain(
+        session, tools_to_run, steps, nonce, from_step=settings().max_analysis_calls
+    )
 
 
 def _keep_intent(
     decision: RouterDecision, session: dict, message: str
-) -> tuple[Action, Optional[str]]:
+) -> tuple[Action, str | None]:
     """Decide the final action, taking an in-flight intent into account.
 
     Args:
@@ -484,7 +498,7 @@ def _keep_intent(
 async def run_turn(
     session_id: str,
     message: str,
-    session: Optional[dict[str, Any]] = None,
+    session: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run one complete conversation turn.
 
@@ -550,38 +564,59 @@ async def run_turn(
         )
     except LLMError as err:
         obs.record_step(
-            step=1, name="router",
+            step=1,
+            name="router",
             duration_ms=round((time.perf_counter() - started) * 1000, 1),
-            status="llm_error", detail={"error": str(err)[:200]},
+            status="llm_error",
+            detail={"error": str(err)[:200]},
         )
-        return {"reply": "Xin lỗi, hiện chưa gọi được model. Thử lại sau ít phút nhé.",
-                "steps": [{"name": "router", "status": "llm_error"}], "session_id": session_id}
+        return {
+            "reply": "Xin lỗi, hiện chưa gọi được model. Thử lại sau ít phút nhé.",
+            "steps": [{"name": "router", "status": "llm_error"}],
+            "session_id": session_id,
+        }
 
     decision = _parse_json(raw.text, RouterDecision)
     if decision is None:
         obs.record_step(
-            step=1, name="router",
+            step=1,
+            name="router",
             duration_ms=round((time.perf_counter() - started) * 1000, 1),
-            status="schema_invalid", detail={"action": None},
+            status="schema_invalid",
+            detail={"action": None},
         )
-        return {"reply": "Mình chưa hiểu ý bạn, nói lại giúp mình được không?",
-                "steps": [{"name": "router", "status": "schema_invalid"}], "session_id": session_id}
+        return {
+            "reply": "Mình chưa hiểu ý bạn, nói lại giúp mình được không?",
+            "steps": [{"name": "router", "status": "schema_invalid"}],
+            "session_id": session_id,
+        }
 
     # Backstop: the model still likes answering "reply" to the word "ok".
     action, override_reason = _keep_intent(decision, session, cleaned)
     decision.action = action
 
     obs.record_step(
-        step=1, name="router",
+        step=1,
+        name="router",
         duration_ms=round((time.perf_counter() - started) * 1000, 1),
         status="ok",
         # Do NOT log the message or the history — that is financial data.
-        detail={"action": action, "confidence": decision.confidence,
-                "prev_intent": previous_intent, "intent_kept": override_reason},
+        detail={
+            "action": action,
+            "confidence": decision.confidence,
+            "prev_intent": previous_intent,
+            "intent_kept": override_reason,
+        },
     )
 
-    steps.append({"name": "router", "status": "ok", "action": action,
-                  **({"intent_kept": override_reason} if override_reason else {})})
+    steps.append(
+        {
+            "name": "router",
+            "status": "ok",
+            "action": action,
+            **({"intent_kept": override_reason} if override_reason else {}),
+        }
+    )
     reply = decision.reply or ""
     summary_parts: list[str] = []
 
@@ -598,8 +633,7 @@ async def run_turn(
     # user's ACTUAL sentence. See agent/crosscheck.py for why determinism
     # downstream does not make this optional.
     extracted, x_scalar = crosscheck.check_extracted(
-        {"monthly_income": decision.monthly_income,
-         "savings_goal": decision.savings_goal},
+        {"monthly_income": decision.monthly_income, "savings_goal": decision.savings_goal},
         message,
     )
     income = extracted["monthly_income"]
@@ -608,20 +642,33 @@ async def run_turn(
     # Debts and expenses are lists: a sentence can carry several amounts, so each
     # item matches against the nearest amount rather than the first one.
     checked_debts, x_debts = crosscheck.check_itemised(
-        decision.add_debts, "amount", message, prefix="debts")
+        decision.add_debts, "amount", message, prefix="debts"
+    )
     checked_expense_items, x_expenses = crosscheck.check_itemised(
-        _expenses_as_items(decision.expenses), "amount", message, prefix="expenses")
+        _expenses_as_items(decision.expenses), "amount", message, prefix="expenses"
+    )
     checked_expenses = _items_as_expenses(checked_expense_items)
     turn_crosscheck = crosscheck.merge(x_scalar, x_debts, x_expenses)
 
     if not turn_crosscheck.ok:
-        obs.record_step(step=2, name="crosscheck", duration_ms=0.0,
-                        status="corrected", detail=turn_crosscheck.as_log_fields())
+        obs.record_step(
+            step=2,
+            name="crosscheck",
+            duration_ms=0.0,
+            status="corrected",
+            detail=turn_crosscheck.as_log_fields(),
+        )
 
     has_facts = any(
-        x is not None for x in (
-            income, decision.dependants, savings_goal, decision.goal_months,
-            decision.expenses, decision.add_debts, decision.remove_debts,
+        x is not None
+        for x in (
+            income,
+            decision.dependants,
+            savings_goal,
+            decision.goal_months,
+            decision.expenses,
+            decision.add_debts,
+            decision.remove_debts,
         )
     )
 
@@ -629,13 +676,15 @@ async def run_turn(
     # "tiết kiệm 1 tỷ" means the savings goal outranks an expense mentioned in
     # passing.
     filled_slots = [
-        name for name, present in (
+        name
+        for name, present in (
             ("savings_goal", savings_goal is not None),
             ("goal_months", decision.goal_months is not None),
             ("debts", bool(decision.add_debts)),
             ("expenses", bool(decision.expenses)),
             ("monthly_income", income is not None),
-        ) if present
+        )
+        if present
     ]
 
     if has_facts:
@@ -658,8 +707,13 @@ async def run_turn(
         # it back is right. The LOG is different: logs get copied to other
         # systems, kept for months, and read by more people than the database.
         # Keep only the FIELD NAMES.
-        obs.record_step(step=2, name="update_profile", duration_ms=0.0, status="ok",
-                        detail={"changed": [c.split("=")[0] for c in changes]})
+        obs.record_step(
+            step=2,
+            name="update_profile",
+            duration_ms=0.0,
+            status="ok",
+            detail={"changed": [c.split("=")[0] for c in changes]},
+        )
         steps.append({"name": "update_profile", "status": "ok", "changes": changes})
 
     # ── Step 3: PLAN — reasoning Layers 1-3, before anything runs ─────────
@@ -675,7 +729,7 @@ async def run_turn(
         else None
     )
 
-    resumed_intent: Optional[str] = None
+    resumed_intent: str | None = None
     if override_reason == "acknowledgement":
         # A thank-you closes the turn. No goal means nothing is planned and
         # nothing runs — re-running an analysis here is 4 model calls to answer
@@ -693,16 +747,23 @@ async def run_turn(
     else:
         goal = None
 
-    planning = reasoning.plan_turn(
-        session, goal, llm_tools=llm_tools, llm_wants_to_ask=asking_user
+    planning = reasoning.plan_turn(session, goal, llm_tools=llm_tools, llm_wants_to_ask=asking_user)
+    obs.record_step(
+        step=3, name="planner", duration_ms=0.0, status="ok", detail=planning.as_log_fields()
     )
-    obs.record_step(step=3, name="planner", duration_ms=0.0, status="ok",
-                    detail=planning.as_log_fields())
-    steps.append({"name": "planner", "status": "ok",
-                  "decision": planning.plan.decision,
-                  "tools": list(planning.plan.tools),
-                  **({"missing": list(planning.plan.missing_required)}
-                     if planning.plan.missing_required else {})})
+    steps.append(
+        {
+            "name": "planner",
+            "status": "ok",
+            "decision": planning.plan.decision,
+            "tools": list(planning.plan.tools),
+            **(
+                {"missing": list(planning.plan.missing_required)}
+                if planning.plan.missing_required
+                else {}
+            ),
+        }
+    )
 
     tools_to_run = list(planning.plan.tools)
     if tools_to_run and resumed_intent:
@@ -718,7 +779,9 @@ async def run_turn(
     unlocked = slots.workflow_unlocked_by(filled_slots, session["profile"])
     review = reflection.check(
         intent=conv.current_intent(session) or (action if action in ANALYSTS else None),
-        steps=steps, profile=session["profile"], reply=reply,
+        steps=steps,
+        profile=session["profile"],
+        reply=reply,
         has_summary=bool(summary_parts),
         # The DETERMINISTIC planner's decision, not the model's proposal. When the
         # planner blocked on a missing required slot, asking is the executed plan,
@@ -730,22 +793,33 @@ async def run_turn(
     )
     if not review.passed:
         steps.append({"name": "reflection", "status": "incomplete", "reason": review.reason})
-        obs.record_step(step=settings().max_analysis_calls, name="reflection", duration_ms=0.0,
-                        status="incomplete", detail={"reason": review.reason})
+        obs.record_step(
+            step=settings().max_analysis_calls,
+            name="reflection",
+            duration_ms=0.0,
+            status="incomplete",
+            detail={"reason": review.reason},
+        )
 
         # Patch it up with the data already at hand, WITHOUT another model call:
         # what is missing is always "run the remaining tool", and slots already
         # knows which one.
         fallback = conv.current_intent(session) or unlocked
-        if review.reason in ("workflow_incomplete", "asked_known_info",
-                             "enough_data_not_used") and fallback:
+        if (
+            review.reason in ("workflow_incomplete", "asked_known_info", "enough_data_not_used")
+            and fallback
+        ):
             already_run = {s.get("name") for s in steps}
-            remaining = [t for t in (["budget", "savings", "debt"] if fallback == "full"
-                                     else [fallback])
-                         if t not in already_run]
+            remaining = [
+                t
+                for t in (["budget", "savings", "debt"] if fallback == "full" else [fallback])
+                if t not in already_run
+            ]
             if remaining:
                 summary_parts.extend(
-                    await _run_tool_chain(session, remaining, steps, nonce, from_step=settings().max_analysis_calls)
+                    await _run_tool_chain(
+                        session, remaining, steps, nonce, from_step=settings().max_analysis_calls
+                    )
                 )
 
         # No deterministic patch available (we do not know which tool to run) →
@@ -767,9 +841,7 @@ async def run_turn(
         elif review.reason in ("repeated_user_input", "enough_data_not_used") and (
             not summary_parts and not planning.plan.should_ask
         ):
-            replanned = await _replan(
-                context_parts, review.hint, nonce, session, steps
-            )
+            replanned = await _replan(context_parts, review.hint, nonce, session, steps)
             if replanned:
                 summary_parts.extend(replanned)
     else:
@@ -805,7 +877,8 @@ async def run_turn(
     advisory = ""
     if tools_run:
         thinking = reasoning.conclude_turn(
-            session, planning.plan,
+            session,
+            planning.plan,
             # For DRIFT DETECTION only — phase 2 recomputes the rules against
             # the facts as they are now. Passing these as the findings to use
             # was the bug: fresh facts, stale conclusions.
@@ -825,15 +898,21 @@ async def run_turn(
             )
 
         review_status = "ok" if thinking.review.passed else "review_failed"
-        obs.record_step(step=settings().max_analysis_calls + 1, name="reasoning", duration_ms=0.0,
-                        status=review_status,
-                        detail={**thinking.as_log_fields(),
-                                "unverified_amounts": len(unverified)})
-        steps.append({"name": "reasoning", "status": review_status,
-                      **({"failed": thinking.review.failed}
-                         if not thinking.review.passed else {}),
-                      **({"confidence": thinking.report.confidence}
-                         if thinking.degraded else {})})
+        obs.record_step(
+            step=settings().max_analysis_calls + 1,
+            name="reasoning",
+            duration_ms=0.0,
+            status=review_status,
+            detail={**thinking.as_log_fields(), "unverified_amounts": len(unverified)},
+        )
+        steps.append(
+            {
+                "name": "reasoning",
+                "status": review_status,
+                **({"failed": thinking.review.failed} if not thinking.review.passed else {}),
+                **({"confidence": thinking.report.confidence} if thinking.degraded else {}),
+            }
+        )
 
         if thinking.has_advice:
             # The deterministic rendering is the reference answer. Layer 8 only

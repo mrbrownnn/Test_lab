@@ -2,4 +2,4 @@
 
 from .lifecycle import DrainWindowTooShort, ShutdownGuard
 
-__all__ = ["ShutdownGuard", "DrainWindowTooShort"]
+__all__ = ["DrainWindowTooShort", "ShutdownGuard"]

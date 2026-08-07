@@ -23,14 +23,14 @@ from __future__ import annotations
 import asyncio
 import random
 import time
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import httpx
 
 from coach_core.settings import CoreSettings
 
 # (status | None, error_label, duration_ms) -> None
-FailureHook = Callable[[Optional[int], str, float], None]
+FailureHook = Callable[[int | None, str, float], None]
 
 # HTTP statuses where trying again can plausibly succeed.
 RETRYABLE_STATUSES = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
@@ -57,7 +57,7 @@ def build_client(cfg: CoreSettings) -> httpx.AsyncClient:
     )
 
 
-def is_retryable(status: Optional[int], exc: Optional[Exception] = None) -> bool:
+def is_retryable(status: int | None, exc: Exception | None = None) -> bool:
     """Should this failure be retried?
 
     Args:
@@ -74,7 +74,7 @@ def is_retryable(status: Optional[int], exc: Optional[Exception] = None) -> bool
     return isinstance(exc, httpx.HTTPError)
 
 
-def backoff_delay(attempt: int, retry_after: Optional[float] = None) -> float:
+def backoff_delay(attempt: int, retry_after: float | None = None) -> float:
     """Seconds to wait before ``attempt`` (1-indexed), with full jitter.
 
     Honours the provider's ``Retry-After`` when it sent one — it knows its own
@@ -89,7 +89,7 @@ def backoff_delay(attempt: int, retry_after: Optional[float] = None) -> float:
     return random.uniform(0, ceiling)  # noqa: S311 — jitter, not cryptography
 
 
-def parse_retry_after(response: httpx.Response) -> Optional[float]:
+def parse_retry_after(response: httpx.Response) -> float | None:
     """Read ``Retry-After`` as seconds, tolerating a malformed header."""
     raw = response.headers.get("Retry-After")
     if not raw:
@@ -100,7 +100,7 @@ def parse_retry_after(response: httpx.Response) -> Optional[float]:
         return None
 
 
-async def sleep_backoff(attempt: int, retry_after: Optional[float] = None) -> None:
+async def sleep_backoff(attempt: int, retry_after: float | None = None) -> None:
     await asyncio.sleep(backoff_delay(attempt, retry_after))
 
 
@@ -109,9 +109,9 @@ async def post_with_retry(
     url: str,
     *,
     json: dict,
-    headers: Optional[dict] = None,
-    params: Optional[dict] = None,
-    on_failure: Optional[FailureHook] = None,
+    headers: dict | None = None,
+    params: dict | None = None,
+    on_failure: FailureHook | None = None,
 ) -> tuple[httpx.Response, int]:
     """POST, retrying only what is worth retrying.
 
@@ -137,22 +137,19 @@ async def post_with_retry(
     Raises:
         LLMTransportError: Every attempt failed, or the failure was not retryable.
     """
-    last_exc: Optional[Exception] = None
-    last_status: Optional[int] = None
+    last_exc: Exception | None = None
+    last_status: int | None = None
     last_body: str = ""
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         started = time.perf_counter()
-
-        def elapsed() -> float:
-            return round((time.perf_counter() - started) * 1000, 1)
 
         try:
             response = await client.post(url, json=json, headers=headers, params=params)
         except httpx.HTTPError as exc:
             last_exc, last_status = exc, None
             if on_failure:
-                on_failure(None, type(exc).__name__, elapsed())
+                on_failure(None, type(exc).__name__, _elapsed_ms(started))
             if attempt == MAX_ATTEMPTS or not is_retryable(None, exc):
                 break
             await sleep_backoff(attempt)
@@ -165,7 +162,7 @@ async def post_with_retry(
         last_body = response.text[:500]
         last_exc = None
         if on_failure:
-            on_failure(last_status, f"http_{last_status}", elapsed())
+            on_failure(last_status, f"http_{last_status}", _elapsed_ms(started))
 
         if attempt == MAX_ATTEMPTS or not is_retryable(last_status):
             break
@@ -181,6 +178,10 @@ async def post_with_retry(
     )
 
 
+def _elapsed_ms(since: float) -> float:
+    return round((time.perf_counter() - since) * 1000, 1)
+
+
 def _scrub(url: str) -> str:
     """Drop the query string — provider keys ride in it for some APIs."""
     return url.split("?", 1)[0]
@@ -194,11 +195,11 @@ class LLMTransportError(RuntimeError):
         self,
         message: str,
         *,
-        status: Optional[int],
+        status: int | None,
         retryable: bool,
         attempts: int,
         body: str = "",
-        cause: Optional[Exception] = None,
+        cause: Exception | None = None,
     ):
         super().__init__(message)
         self.status = status

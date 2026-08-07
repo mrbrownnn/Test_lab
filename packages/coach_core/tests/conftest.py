@@ -53,7 +53,8 @@ def pytest_runtest_logreport(report):
     if marker is None:
         return
     entry = _ITEMS.setdefault(
-        marker["item"], {"points": marker["points"], "desc": marker["desc"], "results": [], "skips": 0}
+        marker["item"],
+        {"points": marker["points"], "desc": marker["desc"], "results": [], "skips": 0},
     )
     if report.skipped:
         entry["skips"] += 1
@@ -127,7 +128,11 @@ def pytest_terminal_summary(terminalreporter):
         write(f"  {'Điểm thưởng (block đã bỏ qua)':<44} {state:>7}")
     write("")
 
-    remaining = [k for k, v in sorted(_ITEMS.items()) if not (v["results"] and all(v["results"])) and not v["skips"]]
+    remaining = [
+        k
+        for k, v in sorted(_ITEMS.items())
+        if not (v["results"] and all(v["results"])) and not v["skips"]
+    ]
     if remaining:
         write(f"  Việc tiếp theo: {remaining[0]}  —  {_ITEMS[remaining[0]]['desc']}")
     else:
@@ -146,9 +151,7 @@ def _docker_ready() -> bool:
     if not shutil.which("docker"):
         return False
     try:
-        return subprocess.run(
-            ["docker", "info"], capture_output=True, timeout=25
-        ).returncode == 0
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=25).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 

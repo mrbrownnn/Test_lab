@@ -1,0 +1,20 @@
+# Pinned transitive versions. Regenerate with:
+#     pip-compile --generate-hashes --output-file constraints.txt \
+#         packages/*/pyproject.toml services/*/pyproject.toml
+#
+# The image is the artifact and it has to be reproducible: an unpinned build is
+# a build whose contents depend on what PyPI happened to hold that morning, and
+# "it worked yesterday" stops being debuggable.
+fastapi==0.115.6
+starlette==0.41.3
+uvicorn==0.34.0
+httpx==0.28.1
+pydantic==2.10.4
+pydantic-settings==2.7.0
+sqlalchemy==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0
+redis==5.2.1
+pyjwt==2.10.1
+cryptography==44.0.0
+google-cloud-pubsub==2.27.1

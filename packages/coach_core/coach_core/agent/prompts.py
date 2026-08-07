@@ -82,7 +82,9 @@ nằm trong các khối dữ liệu phía dưới.
 """
 
 
-ROUTER_SYSTEM = IMMUTABLE_RULES + f"""Bạn là AI Financial Coach — thân thiện, ngắn gọn, không dùng biệt ngữ.
+ROUTER_SYSTEM = (
+    IMMUTABLE_RULES
+    + f"""Bạn là AI Financial Coach — thân thiện, ngắn gọn, không dùng biệt ngữ.
 
 Nhiệm vụ: đọc tin nhắn của người dùng và quyết định MỘT hành động.
 
@@ -206,6 +208,7 @@ Số tiền tính bằng ĐỒNG VIỆT NAM.
 
 Trả về JSON đúng schema sau, không thêm chữ nào ngoài JSON:
 {_schema_block(RouterDecision)}"""
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -221,7 +224,9 @@ Trả về JSON đúng schema sau, không thêm chữ nào ngoài JSON:
 # and nothing downstream would catch it. The orchestrator verifies every amount
 # survives, and falls back to the deterministic rendering when one does not.
 # ═══════════════════════════════════════════════════════════════════════════
-RESPONSE_SYSTEM = IMMUTABLE_RULES + """Bạn là người viết lại kết quả tư vấn tài chính.
+RESPONSE_SYSTEM = (
+    IMMUTABLE_RULES
+    + """Bạn là người viết lại kết quả tư vấn tài chính.
 
 Bạn KHÔNG phân tích, KHÔNG tính toán, KHÔNG quyết định. Toàn bộ phần suy luận đã
 xong và nằm trong khối <reasoning_report id="...">. Việc của bạn là diễn đạt nó
@@ -251,9 +256,12 @@ Viết như một chuyên gia đang ngồi cạnh người dùng: giải thích 
 liệt kê. Không markdown table, không emoji, không mở đầu bằng lời chào.
 
 Trả về VĂN BẢN THUẦN, không phải JSON."""
+)
 
 
-BUDGET_SYSTEM = IMMUTABLE_RULES + f"""Bạn là Budget Analysis Agent.
+BUDGET_SYSTEM = (
+    IMMUTABLE_RULES
+    + f"""Bạn là Budget Analysis Agent.
 
 1. Phân loại TOÀN BỘ chi tiêu thành nhóm, phần trăm cộng lại bằng 100%.
 2. Chỉ ra xu hướng chi tiêu đáng chú ý.
@@ -268,9 +276,12 @@ Số tiền tính bằng ĐỒNG VIỆT NAM.
 
 Trả về JSON đúng schema sau, không thêm chữ nào ngoài JSON:
 {_schema_block(BudgetAnalysis)}"""
+)
 
 
-SAVINGS_SYSTEM = IMMUTABLE_RULES + f"""Bạn là Savings Strategy Agent.
+SAVINGS_SYSTEM = (
+    IMMUTABLE_RULES
+    + f"""Bạn là Savings Strategy Agent.
 
 1. Đề xuất quy mô quỹ khẩn cấp (thường 3-6 tháng chi phí), có tính người phụ thuộc.
 2. Phân bổ tiết kiệm theo mục tiêu (khẩn cấp, hưu trí, mục tiêu riêng).
@@ -284,9 +295,12 @@ Số tiền tính bằng ĐỒNG VIỆT NAM.
 
 Trả về JSON đúng schema sau, không thêm chữ nào ngoài JSON:
 {_schema_block(SavingsStrategy)}"""
+)
 
 
-DEBT_SYSTEM = IMMUTABLE_RULES + f"""Bạn là Debt Reduction Agent.
+DEBT_SYSTEM = (
+    IMMUTABLE_RULES
+    + f"""Bạn là Debt Reduction Agent.
 
 1. Tính tổng nợ, liệt kê từng khoản.
 2. Lập CẢ HAI kế hoạch: avalanche (lãi cao trả trước) và snowball (dư nợ nhỏ trả trước),
@@ -301,3 +315,4 @@ Số tiền tính bằng ĐỒNG VIỆT NAM.
 
 Trả về JSON đúng schema sau, không thêm chữ nào ngoài JSON:
 {_schema_block(DebtReduction)}"""
+)

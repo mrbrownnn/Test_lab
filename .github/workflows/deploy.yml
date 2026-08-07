@@ -1,0 +1,137 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, production]
+        required: true
+      image_tag:
+        description: "Git SHA to deploy. Must already be built by CI."
+        type: string
+        required: true
+
+# Deployment is manual and takes an explicit SHA rather than firing on every
+# push to main. Two reasons: a rollback is then the same operation as a deploy
+# with an older SHA — no special path, no special tooling — and it forces someone
+# to say which build is going out rather than "whatever merged last".
+
+concurrency:
+  # Never two deploys to the same environment at once. A second apply landing
+  # mid-rollout is how you get a revision serving that nobody chose.
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.image_tag }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Cloud SQL Auth Proxy
+        run: |
+          curl -sLo cloud-sql-proxy \
+            https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.13.0/cloud-sql-proxy.linux.amd64
+          chmod +x cloud-sql-proxy
+          ./cloud-sql-proxy --port 5432 "${{ vars.CLOUDSQL_INSTANCE }}" &
+          timeout 30 bash -c 'until nc -z localhost 5432; do sleep 1; done'
+
+      # Migrations run HERE, as their own step, before the new revision exists.
+      # Not from application startup: several replicas booting at once race each
+      # other, and a schema already migrated by a container that then fails its
+      # health check is a schema you cannot roll back from.
+      #
+      # This implies migrations must be backward compatible with the CURRENTLY
+      # deployed code, because for the length of the rollout both versions are
+      # live. Add columns, backfill, then drop in a later release — never all
+      # three at once.
+      - name: Apply migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          pip install -e packages/coach_platform
+          cd migrations && alembic upgrade head
+
+  deploy:
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.image_tag }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Terraform apply
+        working-directory: infra/terraform
+        run: |
+          terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform apply -auto-approve \
+            -var="project_id=${{ vars.GCP_PROJECT }}" \
+            -var="region=${{ vars.GCP_REGION }}" \
+            -var="environment=${{ inputs.environment }}" \
+            -var="image_tag=${{ inputs.image_tag }}" \
+            -var="oidc_issuer=${{ vars.OIDC_ISSUER }}" \
+            -var="oidc_audience=${{ vars.OIDC_AUDIENCE }}" \
+            -var="oidc_jwks_url=${{ vars.OIDC_JWKS_URL }}"
+
+      - name: Smoke test
+        run: |
+          URL=$(terraform -chdir=infra/terraform output -raw gateway_url)
+
+          # Liveness must be 200 immediately.
+          curl -fsS --max-time 10 "$URL/healthz" | tee /dev/stderr | grep -q '"status":"ok"'
+
+          # Readiness may take a moment while the VPC connector warms up.
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 10 "$URL/readyz" | grep -q '"status":"ready"'; then
+              echo "ready after ${i} attempts"
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "::error::gateway never became ready — traffic was not shifted"
+          curl -sS "$URL/readyz" || true
+          exit 1
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          echo "::error::deploy failed. Roll back by re-running this workflow"
+          echo "with the previous known-good SHA as image_tag."
+          echo "Cloud Run keeps the old revision serving until the new one is"
+          echo "healthy, so a failed rollout should not have shifted traffic."

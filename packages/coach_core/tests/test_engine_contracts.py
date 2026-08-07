@@ -8,15 +8,20 @@ piece of financial advice.
 from __future__ import annotations
 
 import pytest
-
 from coach_core.reasoning import engine, rules
 from coach_core.reasoning.report import AdvisoryReport
 from coach_core.reasoning.review import Check, Review
 
 
 def profile(**overrides) -> dict:
-    base = {"monthly_income": 0, "dependants": 0, "expenses": {}, "debts": [],
-            "savings_goal": 0, "goal_months": 0}
+    base = {
+        "monthly_income": 0,
+        "dependants": 0,
+        "expenses": {},
+        "debts": [],
+        "savings_goal": 0,
+        "goal_months": 0,
+    }
     base.update(overrides)
     return base
 
@@ -58,8 +63,7 @@ class TestRulesRunAgainInPhaseTwo:
         assert result.finding_drift == {"appeared": [], "disappeared": []}
 
     def test_drift_reaches_the_log_fields(self):
-        fields = engine.conclude_turn(
-            {"profile": profile()}, engine.Plan()).as_log_fields()
+        fields = engine.conclude_turn({"profile": profile()}, engine.Plan()).as_log_fields()
         assert "findings_appeared" in fields
         assert "findings_disappeared" in fields
 
@@ -90,7 +94,8 @@ class TestDegradeOnReviewFailure:
             problems=["Chi tiêu vượt thu nhập"],
         )
         degraded = engine._degrade(
-            report, Review(checks=[Check(name="no_contradiction", ok=False, detail="")]))
+            report, Review(checks=[Check(name="no_contradiction", ok=False, detail="")])
+        )
 
         assert degraded.assessment
         assert degraded.problems
@@ -125,8 +130,7 @@ class TestDegradeOnReviewFailure:
     @pytest.mark.parametrize("check", sorted(engine.FATAL_CHECKS))
     def test_every_fatal_check_withholds_the_plan(self, check):
         report = AdvisoryReport(next_actions=["Trả nợ 5.000.000đ"])
-        degraded = engine._degrade(
-            report, Review(checks=[Check(name=check, ok=False, detail="")]))
+        degraded = engine._degrade(report, Review(checks=[Check(name=check, ok=False, detail="")]))
         assert degraded.next_actions == []
         assert degraded.confidence == "low"
 

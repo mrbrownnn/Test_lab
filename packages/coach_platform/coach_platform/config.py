@@ -11,7 +11,7 @@ The one relationship worth reading carefully is the deadline chain in
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import Field, PostgresDsn, RedisDsn, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -150,9 +150,9 @@ class WorkerSettings(_Base):
 class PlatformSettings(_Base):
     """Everything, assembled. Services construct only the parts they need."""
 
-    database: Optional[DatabaseSettings] = None
-    redis: Optional[RedisSettings] = None
-    auth: Optional[AuthSettings] = None
+    database: DatabaseSettings | None = None
+    redis: RedisSettings | None = None
+    auth: AuthSettings | None = None
     limits: LimitSettings = Field(default_factory=LimitSettings)
     queue: QueueSettings = Field(default_factory=QueueSettings)
     service: ServiceSettings = Field(default_factory=ServiceSettings)

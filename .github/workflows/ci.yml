@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - run: pip install ruff mypy
+      - run: ruff check packages services scripts
+      - run: ruff format --check packages services scripts
+
+      # Types on the domain core only, and strictly. The core is where a wrong
+      # type becomes wrong financial advice; the services are mostly glue and
+      # strict mode there buys arguing with FastAPI's decorators.
+      - name: Type-check the domain core
+        run: |
+          pip install -e packages/coach_core
+          mypy packages/coach_core/coach_core
+
+  invariants:
+    # Kept out of the test job so it cannot be skipped by a `-k` filter, and so a
+    # failure names itself in the checks list.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - run: pip install -e packages/coach_core -e packages/coach_platform
+
+      # The chain spans Python and Terraform. Neither language can check the
+      # other, which is how the previous design shipped a 60s call timeout
+      # inside a 45s drain window and found out during a rollout.
+      - name: Deadline chain (Python vs Terraform)
+        run: python scripts/check_deadline_chain.py
+
+      - name: No secrets in the repo
+        run: |
+          if git ls-files | grep -E '^\.env$|\.pem$|\.key$'; then
+            echo "::error::a secret file is tracked"
+            exit 1
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: coach_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports: ["5432:5432"]
+
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports: ["6379:6379"]
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - run: |
+          pip install -e packages/coach_core[test] \
+                      -e packages/coach_platform[test] \
+                      -e services/gateway[test] \
+                      -e services/worker[test]
+
+      # No provider key is set for this job, and that is the point: the domain
+      # core must stay importable and fully testable without one. If these ever
+      # start needing a key, the boundary has leaked.
+      - name: Domain core
+        run: pytest packages/coach_core -q
+
+      - name: Platform
+        run: pytest packages/coach_platform -q
+
+      - name: Migrations apply and roll back cleanly
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/coach_test
+        run: |
+          cd migrations
+          alembic upgrade head
+          # A migration that cannot be undone is a deploy that cannot be rolled
+          # back. Proving the round trip here is cheaper than discovering it at
+          # 2am with a broken release in production.
+          alembic downgrade base
+          alembic upgrade head
+
+      - name: Schema matches the models
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/coach_test
+        run: |
+          cd migrations
+          # Autogenerate against an up-to-date database must produce nothing.
+          # Anything here means a model changed without a migration, and the
+          # first hint would otherwise be a runtime error in production.
+          alembic check
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - run: terraform fmt -check -recursive
+        working-directory: infra/terraform
+
+      - run: terraform init -backend=false
+        working-directory: infra/terraform
+
+      - run: terraform validate
+        working-directory: infra/terraform
+
+  build:
+    needs: [lint, invariants, test]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation — no long-lived JSON key
+
+    strategy:
+      matrix:
+        target: [gateway, worker]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          # The git SHA, never `latest`. An immutable tag is what makes a
+          # rollback a precise instruction rather than a guess about which build
+          # was running.
+          tags: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/coach/${{ matrix.target }}:${{ github.sha }}
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true

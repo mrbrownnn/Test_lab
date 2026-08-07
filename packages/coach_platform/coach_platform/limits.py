@@ -30,7 +30,8 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Optional, Protocol
+from datetime import UTC
+from typing import Any, Protocol
 
 from redis.asyncio import Redis
 
@@ -40,6 +41,7 @@ from redis.asyncio import Redis
 #
 # KEYS[1] bucket   ARGV: capacity, refill_per_second, now, cost
 # Returns {allowed, remaining_after, retry_after_seconds}
+
 _TOKEN_BUCKET_LUA = """
 local capacity   = tonumber(ARGV[1])
 local refill     = tonumber(ARGV[2])
@@ -138,7 +140,7 @@ class Clock(Protocol):
 class Limiter:
     """Token-bucket rate limiting and daily spend budgets, backed by Redis."""
 
-    def __init__(self, redis: Redis, *, clock: Optional[Clock] = None) -> None:
+    def __init__(self, redis: Redis, *, clock: Clock | None = None) -> None:
         self._redis = redis
         self._clock = clock or time.time
         self._bucket = redis.register_script(_TOKEN_BUCKET_LUA)
@@ -194,9 +196,7 @@ class Limiter:
         allowed, used, ceiling = await self._budget(
             keys=[f"budget:{key}"], args=[limit, amount, window_s]
         )
-        return BudgetDecision(
-            allowed=bool(allowed), used=float(used), limit=float(ceiling)
-        )
+        return BudgetDecision(allowed=bool(allowed), used=float(used), limit=float(ceiling))
 
     async def settle_budget(self, key: str, *, estimated: float, actual: float) -> None:
         """Correct a reservation once the real cost is known.
@@ -216,7 +216,7 @@ class Limiter:
         return float(raw) if raw else 0.0
 
 
-def budget_key(user_id: Any, *, now: Optional[Any] = None) -> str:
+def budget_key(user_id: Any, *, now: Any | None = None) -> str:
     """The daily token-budget key for a user.
 
     Defined ONCE and imported by both the gateway (which reserves) and the worker
@@ -229,7 +229,7 @@ def budget_key(user_id: Any, *, now: Optional[Any] = None) -> str:
     resets by expiry instead of by a scheduled job — one fewer thing that can
     fail quietly and leave every account stuck at its ceiling.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    stamp = now or datetime.now(timezone.utc)
+    stamp = now or datetime.now(UTC)
     return f"tokens:{user_id}:{stamp:%Y-%m-%d}"

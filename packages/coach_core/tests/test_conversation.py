@@ -15,13 +15,8 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from coach_core.agent import conversation as conv
-from coach_core.agent import money
-from coach_core.agent import reflection
-from coach_core.agent import slots
-from coach_core.agent import summary
-from coach_core.agent import orchestrator
+from coach_core.agent import money, orchestrator, reflection, slots, summary
 from coach_core.agent.profile import SESSIONS, get_session
 from coach_core.llm.base import LLMResult
 from coach_core.settings import settings
@@ -50,7 +45,7 @@ class FakeRouter:
 
     def __init__(self, *decisions: dict):
         self.decisions = list(decisions)
-        self.router_prompts: list[str] = []   # ROUTER prompts only
+        self.router_prompts: list[str] = []  # ROUTER prompts only
 
     async def complete(self, system, user, json_mode=False):
         is_router = "<user_message" in user
@@ -62,8 +57,9 @@ class FakeRouter:
             # schema_invalid. We only care what the ROUTER picks, not what the
             # analyst says.
             d = {}
-        return LLMResult(text=json.dumps(d), prompt_tokens=10, completion_tokens=5,
-                         finish_reason="stop")
+        return LLMResult(
+            text=json.dumps(d), prompt_tokens=10, completion_tokens=5, finish_reason="stop"
+        )
 
 
 def patch_router(monkeypatch, *decisions: dict) -> FakeRouter:
@@ -75,24 +71,46 @@ def patch_router(monkeypatch, *decisions: dict) -> FakeRouter:
 # ═══════════════════════════════════════════════════════════════════════════
 # Follow-up detection
 # ═══════════════════════════════════════════════════════════════════════════
-@pytest.mark.parametrize("sentence", [
-    "ok", "Ok", "OK.", "oke", "ừ", "vâng",
-    "tiếp đi", "tiếp tục", "rồi sao", "sao nữa",
-    "chi tiết hơn", "cụ thể hơn", "ví dụ", "cho ví dụ",
-    "bạn giúp tôi đi", "giúp tôi đi", "làm đi", "nữa",
-    "continue", "go on", "tell me more",
-])
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "ok",
+        "Ok",
+        "OK.",
+        "oke",
+        "ừ",
+        "vâng",
+        "tiếp đi",
+        "tiếp tục",
+        "rồi sao",
+        "sao nữa",
+        "chi tiết hơn",
+        "cụ thể hơn",
+        "ví dụ",
+        "cho ví dụ",
+        "bạn giúp tôi đi",
+        "giúp tôi đi",
+        "làm đi",
+        "nữa",
+        "continue",
+        "go on",
+        "tell me more",
+    ],
+)
 def test_recognises_follow_up_phrases(sentence):
     assert conv.is_follow_up(sentence), f"{sentence!r} should count as a follow-up"
 
 
-@pytest.mark.parametrize("sentence", [
-    "thu nhập của tôi 8000, tiền nhà 2400",
-    "phân tích tài chính giúp tôi",
-    "ok giờ tôi muốn xem kế hoạch trả nợ",
-    "tôi muốn tiết kiệm 100 triệu",
-    "",
-])
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "thu nhập của tôi 8000, tiền nhà 2400",
+        "phân tích tài chính giúp tôi",
+        "ok giờ tôi muốn xem kế hoạch trả nợ",
+        "tôi muốn tiết kiệm 100 triệu",
+        "",
+    ],
+)
 def test_new_request_is_not_a_follow_up(sentence):
     """A long sentence carrying new information is a new topic, even after 'ok'."""
     assert not conv.is_follow_up(sentence)
@@ -175,8 +193,13 @@ def test_expired_session_starts_over():
 async def test_case1_follow_up_does_not_fall_back_to_small_talk(monkeypatch):
     patch_router(
         monkeypatch,
-        {"action": "update_profile", "reply": "Đã ghi nhận.", "confidence": 1.0,
-         "monthly_income": 8000, "expenses": {"Housing": 2400, "Food": 600}},
+        {
+            "action": "update_profile",
+            "reply": "Đã ghi nhận.",
+            "confidence": 1.0,
+            "monthly_income": 8000,
+            "expenses": {"Housing": 2400, "Food": 600},
+        },
         {"action": "full", "reply": "Phân tích ngay.", "confidence": 1.0},
         # The model answers WRONGLY on the next two turns — just like the real one.
         {"action": "reply", "reply": "Bạn cần hỗ trợ gì?", "confidence": 0.9},
@@ -203,8 +226,12 @@ async def test_case2_stating_a_fact_does_not_lose_the_topic(monkeypatch):
     patch_router(
         monkeypatch,
         {"action": "savings", "reply": "Cùng lập kế hoạch nhé.", "confidence": 1.0},
-        {"action": "update_profile", "reply": "Đã ghi nhận lương.", "confidence": 1.0,
-         "monthly_income": 10_000_000},
+        {
+            "action": "update_profile",
+            "reply": "Đã ghi nhận lương.",
+            "confidence": 1.0,
+            "monthly_income": 10_000_000,
+        },
         {"action": "reply", "reply": "Bạn cần hỗ trợ gì?", "confidence": 0.5},
     )
 
@@ -245,10 +272,18 @@ async def test_case3_expired_session_starts_a_new_conversation(monkeypatch):
 async def test_updating_income_replaces_the_old_value(monkeypatch):
     patch_router(
         monkeypatch,
-        {"action": "update_profile", "reply": "Đã ghi nhận.", "confidence": 1.0,
-         "monthly_income": 8_000_000},
-        {"action": "update_profile", "reply": "Đã cập nhật.", "confidence": 1.0,
-         "monthly_income": 12_000_000},
+        {
+            "action": "update_profile",
+            "reply": "Đã ghi nhận.",
+            "confidence": 1.0,
+            "monthly_income": 8_000_000,
+        },
+        {
+            "action": "update_profile",
+            "reply": "Đã cập nhật.",
+            "confidence": 1.0,
+            "monthly_income": 12_000_000,
+        },
     )
 
     await orchestrator.run_turn("u1", "Thu nhập của tôi là 8 triệu")
@@ -276,8 +311,7 @@ async def test_plain_number_without_unit_is_left_alone(monkeypatch):
     """When the user types the full number, do not "fix" it for them."""
     patch_router(
         monkeypatch,
-        {"action": "update_profile", "reply": "ok", "confidence": 1.0,
-         "monthly_income": 8_000_000},
+        {"action": "update_profile", "reply": "ok", "confidence": 1.0, "monthly_income": 8_000_000},
     )
     await orchestrator.run_turn("u3", "thu nhập 8000000")
     assert SESSIONS["u3"]["profile"]["monthly_income"] == 8_000_000
@@ -286,10 +320,19 @@ async def test_plain_number_without_unit_is_left_alone(monkeypatch):
 # ═══════════════════════════════════════════════════════════════════════════
 # Acknowledgement — a thank you does NOT rerun the analysis
 # ═══════════════════════════════════════════════════════════════════════════
-@pytest.mark.parametrize("sentence", [
-    "cảm ơn", "Cảm ơn bạn", "cám ơn nhé", "thanks", "thank you",
-    "hay quá", "tuyệt vời", "hiểu rồi",
-])
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "cảm ơn",
+        "Cảm ơn bạn",
+        "cám ơn nhé",
+        "thanks",
+        "thank you",
+        "hay quá",
+        "tuyệt vời",
+        "hiểu rồi",
+    ],
+)
 def test_recognises_thank_you(sentence):
     assert conv.is_acknowledgement(sentence)
     assert not conv.is_follow_up(sentence), "a thank you is not a request for more"
@@ -355,15 +398,18 @@ async def test_history_never_leaks_into_logs(monkeypatch, capsys):
 # ═══════════════════════════════════════════════════════════════════════════
 # Currency — VND
 # ═══════════════════════════════════════════════════════════════════════════
-@pytest.mark.parametrize("text,expected", [
-    ("lương 10 triệu", 10_000_000),
-    ("tiền nhà 2,4 triệu", 2_400_000),
-    ("tiền ăn 600 nghìn", 600_000),
-    ("tôi muốn tiết kiệm 1,5 tỷ", 1_500_000_000),
-    ("thu nhập 8tr", 8_000_000),
-    ("500k tiền điện", 500_000),
-    ("lương 10 trieu", 10_000_000),
-])
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("lương 10 triệu", 10_000_000),
+        ("tiền nhà 2,4 triệu", 2_400_000),
+        ("tiền ăn 600 nghìn", 600_000),
+        ("tôi muốn tiết kiệm 1,5 tỷ", 1_500_000_000),
+        ("thu nhập 8tr", 8_000_000),
+        ("500k tiền điện", 500_000),
+        ("lương 10 trieu", 10_000_000),
+    ],
+)
 def test_parses_vietnamese_money(text, expected):
     assert money.parse_money(text) == expected
 
@@ -410,7 +456,9 @@ def test_minimum_slots_differ_from_optional_slots():
 
     # Everything else is for OPTIMISING — asked at the end, never blocking.
     assert slots.improvable_slots("savings", income_only) == [
-        "expenses", "savings_goal", "goal_months"
+        "expenses",
+        "savings_goal",
+        "goal_months",
     ]
 
 
@@ -426,9 +474,13 @@ def test_optimization_question_asks_at_most_two_things():
     question = slots.optimization_question("savings", {"monthly_income": 20_000_000})
     assert "chi tiêu hàng tháng" in question and "mục tiêu tiết kiệm" in question
     assert "thời hạn" not in question, "asked for more than two things"
-    assert slots.optimization_question("savings", {
-        "monthly_income": 1, "expenses": {"Food": 1}, "savings_goal": 1, "goal_months": 1
-    }) == ""
+    assert (
+        slots.optimization_question(
+            "savings",
+            {"monthly_income": 1, "expenses": {"Food": 1}, "savings_goal": 1, "goal_months": 1},
+        )
+        == ""
+    )
 
 
 async def test_spec1_plan_runs_automatically_once_slots_are_filled(monkeypatch):
@@ -436,12 +488,24 @@ async def test_spec1_plan_runs_automatically_once_slots_are_filled(monkeypatch):
     at "đã cập nhật thông tin"."""
     patch_router(
         monkeypatch,
-        {"action": "savings", "reply": "Thu nhập của bạn bao nhiêu?", "confidence": 1.0,
-         "savings_goal": 100_000_000},
-        {"action": "update_profile", "reply": "Chi tiêu hàng tháng?", "confidence": 1.0,
-         "monthly_income": 8_000_000},
-        {"action": "update_profile", "reply": "Đã cập nhật thông tin.", "confidence": 1.0,
-         "expenses": {"Food": 4_000_000}},
+        {
+            "action": "savings",
+            "reply": "Thu nhập của bạn bao nhiêu?",
+            "confidence": 1.0,
+            "savings_goal": 100_000_000,
+        },
+        {
+            "action": "update_profile",
+            "reply": "Chi tiêu hàng tháng?",
+            "confidence": 1.0,
+            "monthly_income": 8_000_000,
+        },
+        {
+            "action": "update_profile",
+            "reply": "Đã cập nhật thông tin.",
+            "confidence": 1.0,
+            "expenses": {"Food": 4_000_000},
+        },
     )
 
     await orchestrator.run_turn("t1", "Tôi muốn tiết kiệm 100 triệu")
@@ -458,12 +522,20 @@ async def test_no_resume_while_a_minimum_slot_is_missing(monkeypatch):
     """A MINIMUM slot missing means do not run — a plan built on zero is meaningless."""
     patch_router(
         monkeypatch,
-        {"action": "savings", "reply": "Thu nhập bao nhiêu?", "confidence": 1.0,
-         "savings_goal": 100_000_000,
-         "plan": {"next": "ask_user", "missing_slots": ["monthly_income"]}},
+        {
+            "action": "savings",
+            "reply": "Thu nhập bao nhiêu?",
+            "confidence": 1.0,
+            "savings_goal": 100_000_000,
+            "plan": {"next": "ask_user", "missing_slots": ["monthly_income"]},
+        },
         # Only the goal is declared, still no income → still not enough to say anything.
-        {"action": "update_profile", "reply": "Còn thu nhập?", "confidence": 1.0,
-         "goal_months": 24},
+        {
+            "action": "update_profile",
+            "reply": "Còn thu nhập?",
+            "confidence": 1.0,
+            "goal_months": 24,
+        },
     )
     await orchestrator.run_turn("t2", "Tôi muốn tiết kiệm 100 triệu")
     r = await orchestrator.run_turn("t2", "trong 2 năm")
@@ -476,9 +548,14 @@ async def test_runs_immediately_once_minimum_slots_are_met(monkeypatch):
     a preliminary strategy, not a question about the minimum payment followed by a stop."""
     patch_router(
         monkeypatch,
-        {"action": "savings", "reply": "Cùng xem nhé.", "confidence": 1.0,
-         "monthly_income": 20_000_000, "savings_goal": 1_000_000_000,
-         "plan": {"next": "call_tools", "tools": ["savings"]}},
+        {
+            "action": "savings",
+            "reply": "Cùng xem nhé.",
+            "confidence": 1.0,
+            "monthly_income": 20_000_000,
+            "savings_goal": 1_000_000_000,
+            "plan": {"next": "call_tools", "tools": ["savings"]},
+        },
     )
     r = await orchestrator.run_turn(
         "t4", "Tôi muốn tiết kiệm 1 tỷ, nợ 200 triệu, lãi suất 6.5%, thu nhập 20 triệu"
@@ -490,10 +567,15 @@ async def test_runs_immediately_once_minimum_slots_are_met(monkeypatch):
 # Analysis results have to reach the chat box
 # ═══════════════════════════════════════════════════════════════════════════
 def test_savings_summary_contains_real_numbers():
-    profile = {"monthly_income": 8_000_000, "expenses": {"Food": 4_000_000},
-               "savings_goal": 100_000_000}
-    data = {"emergency_fund": {"recommended_amount": 24_000_000, "current_status": "chưa có"},
-            "recommendations": [{"category": "Quỹ khẩn cấp", "amount": 2_000_000}]}
+    profile = {
+        "monthly_income": 8_000_000,
+        "expenses": {"Food": 4_000_000},
+        "savings_goal": 100_000_000,
+    }
+    data = {
+        "emergency_fund": {"recommended_amount": 24_000_000, "current_status": "chưa có"},
+        "recommendations": [{"category": "Quỹ khẩn cấp", "amount": 2_000_000}],
+    }
 
     text = summary.summarize("savings", data, profile)
     assert "24.000.000đ" in text
@@ -505,7 +587,10 @@ def test_lead_in_dropped_when_it_is_a_question():
     """The router asks 'chi tiêu bao nhiêu?' while the analyst has just computed it —
     asking again for what you just answered is the most irritating failure there is."""
     compose = orchestrator._compose_reply
-    assert compose("Chi tiêu của bạn bao nhiêu?", ["• Tổng chi: 4.000.000đ"]) == "• Tổng chi: 4.000.000đ"
+    assert (
+        compose("Chi tiêu của bạn bao nhiêu?", ["• Tổng chi: 4.000.000đ"])
+        == "• Tổng chi: 4.000.000đ"
+    )
     assert compose("Đây là kế hoạch của bạn.", ["• A"]) == "Đây là kế hoạch của bạn.\n\n• A"
     assert compose("Chào bạn.", []) == "Chào bạn."
 
@@ -518,16 +603,27 @@ async def test_analysis_result_reaches_the_chat_box(monkeypatch):
                 # run a budget analysis against an empty spending record, because a
                 # breakdown of zero is a confident answer to a question nobody can
                 # answer yet.
-                d = {"action": "budget", "reply": "Xem nhé.", "confidence": 1.0,
-                     "expenses": {"Food": 4_000_000}}
+                d = {
+                    "action": "budget",
+                    "reply": "Xem nhé.",
+                    "confidence": 1.0,
+                    "expenses": {"Food": 4_000_000},
+                }
             else:
-                d = {"total_expenses": 4_000_000,
-                     "spending_categories": [{"category": "Food", "amount": 4_000_000}],
-                     "recommendations": [{"category": "Food",
-                                          "recommendation": "Nấu ăn ở nhà 3 bữa/tuần",
-                                          "potential_savings": 500_000}]}
-            return LLMResult(text=json.dumps(d), prompt_tokens=10, completion_tokens=5,
-                             finish_reason="stop")
+                d = {
+                    "total_expenses": 4_000_000,
+                    "spending_categories": [{"category": "Food", "amount": 4_000_000}],
+                    "recommendations": [
+                        {
+                            "category": "Food",
+                            "recommendation": "Nấu ăn ở nhà 3 bữa/tuần",
+                            "potential_savings": 500_000,
+                        }
+                    ],
+                }
+            return LLMResult(
+                text=json.dumps(d), prompt_tokens=10, completion_tokens=5, finish_reason="stop"
+            )
 
     monkeypatch.setattr(orchestrator, "get_client", lambda: FakeAnalystWithData())
     r = await orchestrator.run_turn("t3", "phân tích chi tiêu giúp tôi")
@@ -544,13 +640,23 @@ async def test_planner_calls_multiple_tools_in_one_turn(monkeypatch):
     stop after recording the profile."""
     patch_router(
         monkeypatch,
-        {"action": "savings", "reply": "Được, để tôi lập kế hoạch.", "confidence": 1.0,
-         "monthly_income": 8_000_000, "expenses": {"Food": 4_000_000},
-         "savings_goal": 100_000_000,
-         "plan": {"goal": "lập kế hoạch tiết kiệm", "next": "call_tools",
-                  "tools": ["savings", "budget"]}},
+        {
+            "action": "savings",
+            "reply": "Được, để tôi lập kế hoạch.",
+            "confidence": 1.0,
+            "monthly_income": 8_000_000,
+            "expenses": {"Food": 4_000_000},
+            "savings_goal": 100_000_000,
+            "plan": {
+                "goal": "lập kế hoạch tiết kiệm",
+                "next": "call_tools",
+                "tools": ["savings", "budget"],
+            },
+        },
     )
-    r = await orchestrator.run_turn("p1", "Thu nhập 8 triệu, chi tiêu 4 triệu, lập kế hoạch tiết kiệm 100 triệu")
+    r = await orchestrator.run_turn(
+        "p1", "Thu nhập 8 triệu, chi tiêu 4 triệu, lập kế hoạch tiết kiệm 100 triệu"
+    )
 
     step_names = [s["name"] for s in r["steps"]]
     assert "update_profile" in step_names, "the facts were not recorded"
@@ -562,10 +668,15 @@ async def test_planner_does_not_run_duplicate_tools(monkeypatch):
     """A duplicate in the planner's queue means paying twice for one result."""
     patch_router(
         monkeypatch,
-        {"action": "savings", "reply": "ok", "confidence": 1.0,
-         "monthly_income": 8_000_000, "expenses": {"Food": 4_000_000},
-         "savings_goal": 100_000_000,
-         "plan": {"next": "call_tools", "tools": ["savings", "savings", "savings"]}},
+        {
+            "action": "savings",
+            "reply": "ok",
+            "confidence": 1.0,
+            "monthly_income": 8_000_000,
+            "expenses": {"Food": 4_000_000},
+            "savings_goal": 100_000_000,
+            "plan": {"next": "call_tools", "tools": ["savings", "savings", "savings"]},
+        },
     )
     r = await orchestrator.run_turn("p2", "lập kế hoạch tiết kiệm 100 triệu")
     assert [s["name"] for s in r["steps"]].count("savings") == 1
@@ -575,9 +686,13 @@ async def test_ask_user_is_not_blocked_by_reflection(monkeypatch):
     """Asking for more data is a VALID ending when something really is missing."""
     patch_router(
         monkeypatch,
-        {"action": "reply", "reply": "Thu nhập của bạn bao nhiêu?", "confidence": 1.0,
-         "savings_goal": 100_000_000,
-         "plan": {"next": "ask_user", "missing_slots": ["monthly_income"]}},
+        {
+            "action": "reply",
+            "reply": "Thu nhập của bạn bao nhiêu?",
+            "confidence": 1.0,
+            "savings_goal": 100_000_000,
+            "plan": {"next": "ask_user", "missing_slots": ["monthly_income"]},
+        },
     )
     r = await orchestrator.run_turn("p3", "tôi muốn tiết kiệm 100 triệu")
     steps_by_name = {s["name"]: s.get("status") for s in r["steps"]}
@@ -587,28 +702,42 @@ async def test_ask_user_is_not_blocked_by_reflection(monkeypatch):
 # ── Reflection: checked in code, testable offline ─────────────────────────
 def test_reflection_blocks_acknowledgement_only_reply():
     review = reflection.check(
-        intent=None, steps=[{"name": "router"}, {"name": "update_profile"}],
+        intent=None,
+        steps=[{"name": "router"}, {"name": "update_profile"}],
         profile={"monthly_income": 8_000_000, "expenses": {}},
-        reply="Đã cập nhật thông tin.", has_summary=False, asking_user=False,
+        reply="Đã cập nhật thông tin.",
+        has_summary=False,
+        asking_user=False,
     )
     assert not review.passed and review.reason == "acknowledgement_only"
 
 
 def test_reflection_blocks_empty_promise():
     review = reflection.check(
-        intent=None, steps=[{"name": "router"}], profile={},
+        intent=None,
+        steps=[{"name": "router"}],
+        profile={},
         reply="Tôi sẽ giúp bạn lập kế hoạch tiết kiệm nhé.",
-        has_summary=False, asking_user=False,
+        has_summary=False,
+        asking_user=False,
     )
     assert not review.passed and review.reason == "empty_promise"
 
 
 def test_reflection_blocks_abandoned_workflow():
-    profile = {"monthly_income": 8_000_000, "expenses": {"Food": 4_000_000},
-               "savings_goal": 100_000_000, "debts": []}
+    profile = {
+        "monthly_income": 8_000_000,
+        "expenses": {"Food": 4_000_000},
+        "savings_goal": 100_000_000,
+        "debts": [],
+    }
     review = reflection.check(
-        intent="savings", steps=[{"name": "router"}, {"name": "update_profile"}],
-        profile=profile, reply="Đã ghi nhận.", has_summary=False, asking_user=False,
+        intent="savings",
+        steps=[{"name": "router"}, {"name": "update_profile"}],
+        profile=profile,
+        reply="Đã ghi nhận.",
+        has_summary=False,
+        asking_user=False,
     )
     assert not review.passed and review.reason == "workflow_incomplete"
 
@@ -616,20 +745,30 @@ def test_reflection_blocks_abandoned_workflow():
 def test_reflection_blocks_asking_for_known_info():
     profile = {"monthly_income": 8_000_000, "expenses": {"Food": 4_000_000}, "debts": []}
     review = reflection.check(
-        intent="budget", steps=[{"name": "router"}], profile=profile,
-        reply="Thu nhập của bạn bao nhiêu?", has_summary=False, asking_user=True,
+        intent="budget",
+        steps=[{"name": "router"}],
+        profile=profile,
+        reply="Thu nhập của bạn bao nhiêu?",
+        has_summary=False,
+        asking_user=True,
     )
     assert not review.passed and review.reason == "asked_known_info"
 
 
 def test_reflection_passes_when_there_is_a_result():
-    profile = {"monthly_income": 8_000_000, "expenses": {"Food": 4_000_000},
-               "savings_goal": 100_000_000, "debts": []}
+    profile = {
+        "monthly_income": 8_000_000,
+        "expenses": {"Food": 4_000_000},
+        "savings_goal": 100_000_000,
+        "debts": [],
+    }
     review = reflection.check(
         intent="savings",
         steps=[{"name": "router"}, {"name": "savings"}],
-        profile=profile, reply="Đây là kế hoạch của bạn.",
-        has_summary=True, asking_user=False,
+        profile=profile,
+        reply="Đây là kế hoạch của bạn.",
+        has_summary=True,
+        asking_user=False,
     )
     assert review.passed
 
@@ -639,14 +778,23 @@ async def test_reflection_runs_the_remaining_tool(monkeypatch):
     it has to run through to a result."""
     patch_router(
         monkeypatch,
-        {"action": "savings", "reply": "ok", "confidence": 1.0,
-         "savings_goal": 100_000_000, "monthly_income": 8_000_000,
-         "plan": {"next": "ask_user", "missing_slots": ["expenses"]}},
+        {
+            "action": "savings",
+            "reply": "ok",
+            "confidence": 1.0,
+            "savings_goal": 100_000_000,
+            "monthly_income": 8_000_000,
+            "plan": {"next": "ask_user", "missing_slots": ["expenses"]},
+        },
         # The planner answers WRONGLY: there is enough data but it still wants to
         # stop at an acknowledgement.
-        {"action": "update_profile", "reply": "Đã cập nhật thông tin.", "confidence": 1.0,
-         "expenses": {"Food": 4_000_000},
-         "plan": {"next": "finish", "tools": []}},
+        {
+            "action": "update_profile",
+            "reply": "Đã cập nhật thông tin.",
+            "confidence": 1.0,
+            "expenses": {"Food": 4_000_000},
+            "plan": {"next": "finish", "tools": []},
+        },
     )
     await orchestrator.run_turn("p4", "tôi muốn tiết kiệm 100 triệu, lương 8 triệu")
     r = await orchestrator.run_turn("p4", "chi tiêu 4 triệu")
@@ -662,10 +810,15 @@ async def test_intent_follows_tools_run_not_action(monkeypatch):
     attach to."""
     patch_router(
         monkeypatch,
-        {"action": "update_profile", "reply": "ok", "confidence": 1.0,
-         "monthly_income": 8_000_000, "expenses": {"Food": 4_000_000},
-         "savings_goal": 100_000_000,
-         "plan": {"next": "call_tools", "tools": ["savings"]}},
+        {
+            "action": "update_profile",
+            "reply": "ok",
+            "confidence": 1.0,
+            "monthly_income": 8_000_000,
+            "expenses": {"Food": 4_000_000},
+            "savings_goal": 100_000_000,
+            "plan": {"next": "call_tools", "tools": ["savings"]},
+        },
     )
     r = await orchestrator.run_turn("i1", "lương 8tr chi 4tr, tiết kiệm 100tr")
     assert "savings" in [s["name"] for s in r["steps"]]

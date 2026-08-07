@@ -24,7 +24,6 @@ they catch different failures.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 from . import rules
 from .constraints import ConstraintReport, check
@@ -46,7 +45,7 @@ class Check:
     """
 
     name: str
-    ok: Optional[bool]
+    ok: bool | None
     detail: str = ""
 
 
@@ -82,8 +81,9 @@ def _answered_goal(plan: Plan, report: AdvisoryReport) -> Check:
         # Asking is a legitimate ending when a required slot really is missing.
         return Check("answered_goal", None, "")
     if report.is_empty:
-        return Check("answered_goal", False,
-                     "Chưa tạo ra nội dung tư vấn nào cho mục tiêu của người dùng.")
+        return Check(
+            "answered_goal", False, "Chưa tạo ra nội dung tư vấn nào cho mục tiêu của người dùng."
+        )
     return Check("answered_goal", True)
 
 
@@ -92,13 +92,15 @@ def _used_user_data(facts: Facts, report: AdvisoryReport) -> Check:
     if supplied == 0:
         return Check("used_user_data", None)
     if len(report.assessment) < supplied:
-        return Check("used_user_data", False,
-                     "Phần đánh giá hiện trạng chưa nhắc tới đủ dữ liệu người dùng đã cung cấp.")
+        return Check(
+            "used_user_data",
+            False,
+            "Phần đánh giá hiện trạng chưa nhắc tới đủ dữ liệu người dùng đã cung cấp.",
+        )
     return Check("used_user_data", True)
 
 
-def _no_contradiction(facts: Facts, report: AdvisoryReport,
-                      findings: list[rules.Finding]) -> Check:
+def _no_contradiction(facts: Facts, report: AdvisoryReport, findings: list[rules.Finding]) -> Check:
     """The numbers must add up — but only where adding up is possible.
 
     Two violations are expected rather than wrong:
@@ -125,24 +127,34 @@ def _no_contradiction(facts: Facts, report: AdvisoryReport,
     verdict = check(report.allocation, facts)
     blocking = [c for c in verdict.codes if c not in expected]
     if blocking:
-        return Check("no_contradiction", False,
-                     "Phân bổ dòng tiền không khớp với thu nhập: " + ", ".join(blocking))
+        return Check(
+            "no_contradiction",
+            False,
+            "Phân bổ dòng tiền không khớp với thu nhập: " + ", ".join(blocking),
+        )
     return Check("no_contradiction", True)
 
 
-def _no_rule_violation(findings: list[rules.Finding], insights: list[Insight],
-                       report: AdvisoryReport) -> Check:
+def _no_rule_violation(
+    findings: list[rules.Finding], insights: list[Insight], report: AdvisoryReport
+) -> Check:
     critical = {f.code for f in findings if f.severity == rules.CRITICAL}
     if not critical:
         return Check("no_rule_violation", None)
     addressed = {i.code for i in insights}
     missing = critical - addressed
     if missing:
-        return Check("no_rule_violation", False,
-                     "Chưa xử lý cảnh báo nghiệp vụ: " + ", ".join(sorted(missing)))
+        return Check(
+            "no_rule_violation",
+            False,
+            "Chưa xử lý cảnh báo nghiệp vụ: " + ", ".join(sorted(missing)),
+        )
     if not report.problems:
-        return Check("no_rule_violation", False,
-                     "Có cảnh báo nghiệp vụ nghiêm trọng nhưng phần vấn đề chính lại rỗng.")
+        return Check(
+            "no_rule_violation",
+            False,
+            "Có cảnh báo nghiệp vụ nghiêm trọng nhưng phần vấn đề chính lại rỗng.",
+        )
     return Check("no_rule_violation", True)
 
 
@@ -158,8 +170,9 @@ def _has_recommendation(report: AdvisoryReport, plan: Plan) -> Check:
     if plan.decision == ASK_USER:
         return Check("has_recommendation", None)
     if not report.next_actions:
-        return Check("has_recommendation", False,
-                     "Chưa có khuyến nghị hành động nào cho người dùng.")
+        return Check(
+            "has_recommendation", False, "Chưa có khuyến nghị hành động nào cho người dùng."
+        )
     return Check("has_recommendation", True)
 
 
@@ -168,13 +181,13 @@ def _has_priority(report: AdvisoryReport, insights: list[Insight], plan: Plan) -
         return Check("has_priority", None)
     urgent = [i for i in insights if i.priority == 0 and i.action]
     if urgent and report.next_actions[0] != urgent[0].action:
-        return Check("has_priority", False,
-                     "Khuyến nghị quan trọng nhất chưa được đặt lên đầu.")
+        return Check("has_priority", False, "Khuyến nghị quan trọng nhất chưa được đặt lên đầu.")
     return Check("has_priority", True)
 
 
-def _has_explanation(report: AdvisoryReport, insights: list[Insight],
-                     trade_offs: list[TradeOff], plan: Plan) -> Check:
+def _has_explanation(
+    report: AdvisoryReport, insights: list[Insight], trade_offs: list[TradeOff], plan: Plan
+) -> Check:
     """Every recommendation has to come with its reasoning.
 
     Explanation means insights or weighed trade-offs, not merely a problems list.
@@ -189,8 +202,7 @@ def _has_explanation(report: AdvisoryReport, insights: list[Insight],
         # would loop while the honest answer is "tell me more and I can say more".
         return Check("has_explanation", None)
     if not report.assumptions:
-        return Check("has_explanation", False,
-                     "Chưa nêu các giả định mà kế hoạch dựa vào.")
+        return Check("has_explanation", False, "Chưa nêu các giả định mà kế hoạch dựa vào.")
     return Check("has_explanation", True)
 
 
@@ -209,13 +221,15 @@ def review(
         A Review. ``passed`` is False when at least one applicable item failed,
         and ``hint`` says what the next planning attempt has to fix.
     """
-    return Review(checks=[
-        _answered_goal(plan, report),
-        _used_user_data(facts, report),
-        _no_contradiction(facts, report, findings),
-        _no_rule_violation(findings, insights, report),
-        _has_timeline(plan, report),
-        _has_priority(report, insights, plan),
-        _has_recommendation(report, plan),
-        _has_explanation(report, insights, trade_offs, plan),
-    ])
+    return Review(
+        checks=[
+            _answered_goal(plan, report),
+            _used_user_data(facts, report),
+            _no_contradiction(facts, report, findings),
+            _no_rule_violation(findings, insights, report),
+            _has_timeline(plan, report),
+            _has_priority(report, insights, plan),
+            _has_recommendation(report, plan),
+            _has_explanation(report, insights, trade_offs, plan),
+        ]
+    )

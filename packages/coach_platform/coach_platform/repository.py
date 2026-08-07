@@ -13,8 +13,9 @@ tests run in under a second.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional, Sequence
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -41,7 +42,7 @@ def _as_utc(value: datetime) -> datetime:
     ``TypeError`` — which surfaces as a 500 on an ordinary read, from a line that
     looks like arithmetic.
     """
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 class UserRepository:
@@ -49,7 +50,7 @@ class UserRepository:
         self._db = db
 
     async def upsert_from_claims(
-        self, *, issuer: str, subject: str, display_name: Optional[str] = None
+        self, *, issuer: str, subject: str, display_name: str | None = None
     ) -> User:
         """Find or create the user behind a verified token.
 
@@ -68,7 +69,7 @@ class UserRepository:
         )
         return (await self._db.execute(stmt)).scalar_one()
 
-    async def get(self, user_id: uuid.UUID) -> Optional[User]:
+    async def get(self, user_id: uuid.UUID) -> User | None:
         return await self._db.get(User, user_id)
 
 
@@ -84,18 +85,14 @@ class SessionRepository:
         await self._db.flush()
         return session
 
-    async def get_owned(
-        self, session_id: uuid.UUID, user_id: uuid.UUID
-    ) -> Optional[Session]:
+    async def get_owned(self, session_id: uuid.UUID, user_id: uuid.UUID) -> Session | None:
         """Fetch a session, scoped to its owner.
 
         Ownership is part of the QUERY, not a check afterwards. A repository
         method that can return another user's row is one forgotten ``if`` away
         from an authorisation bug, and this is a financial profile.
         """
-        stmt = select(Session).where(
-            Session.id == session_id, Session.user_id == user_id
-        )
+        stmt = select(Session).where(Session.id == session_id, Session.user_id == user_id)
         return (await self._db.execute(stmt)).scalar_one_or_none()
 
     async def load_state(
@@ -116,7 +113,7 @@ class SessionRepository:
             stay for support and audit; what resets is the working state. Deleting
             here would mean a user's history vanishing because they went to lunch.
         """
-        age = datetime.now(timezone.utc) - _as_utc(session.last_seen_at)
+        age = datetime.now(UTC) - _as_utc(session.last_seen_at)
         if age > timedelta(seconds=idle_timeout_s):
             return {"profile": session.profile or {}, "history": [], "intent": None}
 
@@ -141,19 +138,16 @@ class SessionRepository:
         session.profile = state.get("profile") or {}
         session.current_intent = state.get("intent")
         session.tool_results = {
-            key: state[key]
-            for key in ("budget", "savings", "debt")
-            if state.get(key)
+            key: state[key] for key in ("budget", "savings", "debt") if state.get(key)
         }
-        session.last_seen_at = datetime.now(timezone.utc)
+        session.last_seen_at = datetime.now(UTC)
 
     async def append_messages(
         self, session_id: uuid.UUID, messages: Sequence[tuple[str, str]]
     ) -> None:
         """Append ``(role, content)`` pairs."""
         self._db.add_all(
-            Message(session_id=session_id, role=role, content=content)
-            for role, content in messages
+            Message(session_id=session_id, role=role, content=content) for role, content in messages
         )
 
     async def purge_idle(self, older_than_s: float, *, limit: int = 1000) -> int:
@@ -163,16 +157,11 @@ class SessionRepository:
         which is a slow OOM in a process whose entire shutdown story assumes it
         gets to exit on its own terms.
         """
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=older_than_s)
+        cutoff = datetime.now(UTC) - timedelta(seconds=older_than_s)
         doomed = (
-            select(Session.id)
-            .where(Session.last_seen_at < cutoff)
-            .limit(limit)
-            .scalar_subquery()
+            select(Session.id).where(Session.last_seen_at < cutoff).limit(limit).scalar_subquery()
         )
-        result = await self._db.execute(
-            delete(Session).where(Session.id.in_(doomed))
-        )
+        result = await self._db.execute(delete(Session).where(Session.id.in_(doomed)))
         return result.rowcount or 0
 
 
@@ -187,7 +176,7 @@ class TurnRepository:
         session_id: uuid.UUID,
         request_id: str,
         user_message: str,
-        idempotency_key: Optional[str],
+        idempotency_key: str | None,
     ) -> tuple[Turn, bool]:
         """Create a turn, or return the existing one for this idempotency key.
 
@@ -225,7 +214,7 @@ class TurnRepository:
         await self._db.flush()
         return turn, True
 
-    async def get_owned(self, turn_id: uuid.UUID, user_id: uuid.UUID) -> Optional[Turn]:
+    async def get_owned(self, turn_id: uuid.UUID, user_id: uuid.UUID) -> Turn | None:
         stmt = select(Turn).where(Turn.id == turn_id, Turn.user_id == user_id)
         return (await self._db.execute(stmt)).scalar_one_or_none()
 
@@ -243,7 +232,7 @@ class TurnRepository:
             .where(Turn.id == turn_id, Turn.status == TurnStatus.QUEUED)
             .values(
                 status=TurnStatus.RUNNING,
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 attempts=Turn.attempts + 1,
             )
         )
@@ -254,10 +243,10 @@ class TurnRepository:
         turn_id: uuid.UUID,
         *,
         status: TurnStatus,
-        reply: Optional[str] = None,
-        steps: Optional[list] = None,
-        confidence: Optional[str] = None,
-        failure_reason: Optional[str] = None,
+        reply: str | None = None,
+        steps: list | None = None,
+        confidence: str | None = None,
+        failure_reason: str | None = None,
     ) -> None:
         await self._db.execute(
             update(Turn)
@@ -268,13 +257,11 @@ class TurnRepository:
                 steps=steps or [],
                 confidence=confidence,
                 failure_reason=failure_reason,
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
             )
         )
 
-    async def append_event(
-        self, turn_id: uuid.UUID, *, kind: str, payload: dict
-    ) -> TurnEvent:
+    async def append_event(self, turn_id: uuid.UUID, *, kind: str, payload: dict) -> TurnEvent:
         """Append a progress event, numbering it server-side.
 
         The sequence comes from a COUNT inside the same transaction rather than
@@ -287,16 +274,12 @@ class TurnRepository:
                 TurnEvent.turn_id == turn_id
             )
         )
-        event = TurnEvent(
-            turn_id=turn_id, sequence=next_seq or 1, kind=kind, payload=payload
-        )
+        event = TurnEvent(turn_id=turn_id, sequence=next_seq or 1, kind=kind, payload=payload)
         self._db.add(event)
         await self._db.flush()
         return event
 
-    async def events_since(
-        self, turn_id: uuid.UUID, after_sequence: int = 0
-    ) -> list[TurnEvent]:
+    async def events_since(self, turn_id: uuid.UUID, after_sequence: int = 0) -> list[TurnEvent]:
         """Events a reconnecting client missed."""
         stmt = (
             select(TurnEvent)
@@ -313,14 +296,14 @@ class TurnRepository:
         QUEUED rows. Without this sweep those turns stay RUNNING forever and the
         client's stream never terminates.
         """
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=running_longer_than_s)
+        cutoff = datetime.now(UTC) - timedelta(seconds=running_longer_than_s)
         result = await self._db.execute(
             update(Turn)
             .where(Turn.status == TurnStatus.RUNNING, Turn.started_at < cutoff)
             .values(
                 status=TurnStatus.DEADLINE_EXCEEDED,
                 failure_reason="worker_lost",
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
             )
         )
         return result.rowcount or 0
@@ -334,7 +317,7 @@ class UsageRepository:
         self,
         *,
         user_id: uuid.UUID,
-        turn_id: Optional[uuid.UUID],
+        turn_id: uuid.UUID | None,
         provider: str,
         model: str,
         step_name: str,
@@ -359,9 +342,7 @@ class UsageRepository:
         """Authoritative spend for a user. Reconciles the Redis counter."""
         stmt = select(
             func.coalesce(func.sum(UsageLedger.usd_cost), 0),
-            func.coalesce(
-                func.sum(UsageLedger.prompt_tokens + UsageLedger.completion_tokens), 0
-            ),
+            func.coalesce(func.sum(UsageLedger.prompt_tokens + UsageLedger.completion_tokens), 0),
             func.count(UsageLedger.id),
         ).where(UsageLedger.user_id == user_id, UsageLedger.created_at >= since)
         usd, tokens, calls = (await self._db.execute(stmt)).one()
@@ -376,9 +357,9 @@ class AuditRepository:
         self,
         *,
         action: str,
-        user_id: Optional[uuid.UUID] = None,
-        request_id: Optional[str] = None,
-        detail: Optional[dict] = None,
+        user_id: uuid.UUID | None = None,
+        request_id: str | None = None,
+        detail: dict | None = None,
     ) -> None:
         """Append a security-relevant event.
 

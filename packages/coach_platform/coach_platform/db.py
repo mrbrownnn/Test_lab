@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Optional
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -14,8 +14,8 @@ from sqlalchemy.ext.asyncio import (
 
 from .config import DatabaseSettings
 
-_engine: Optional[AsyncEngine] = None
-_sessionmaker: Optional[async_sessionmaker[AsyncSession]] = None
+_engine: AsyncEngine | None = None
+_sessionmaker: async_sessionmaker[AsyncSession] | None = None
 
 
 def init_engine(cfg: DatabaseSettings) -> AsyncEngine:
@@ -37,9 +37,7 @@ def init_engine(cfg: DatabaseSettings) -> AsyncEngine:
             echo=cfg.db_echo,
             connect_args={"command_timeout": cfg.db_command_timeout_s},
         )
-        _sessionmaker = async_sessionmaker(
-            _engine, expire_on_commit=False, class_=AsyncSession
-        )
+        _sessionmaker = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
     return _engine
 
 

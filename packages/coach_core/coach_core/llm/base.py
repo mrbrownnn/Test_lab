@@ -12,7 +12,7 @@ numbers an operator cannot do without.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional, Protocol
+from typing import Any, Protocol
 
 
 @dataclass(slots=True)
@@ -35,7 +35,7 @@ class LLMResult:
     text: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
-    finish_reason: Optional[str] = None
+    finish_reason: str | None = None
     attempts: int = 1
     raw: dict[str, Any] = field(default_factory=dict)
 
@@ -60,9 +60,7 @@ class LLMClient(Protocol):
     name: str
     model: str
 
-    async def complete(
-        self, *, system: str, user: str, json_mode: bool = False
-    ) -> LLMResult:
+    async def complete(self, *, system: str, user: str, json_mode: bool = False) -> LLMResult:
         """Call the model once, retrying transient failures internally.
 
         Args:
@@ -104,7 +102,7 @@ class LLMError(RuntimeError):
         self,
         message: str,
         *,
-        status: Optional[int] = None,
+        status: int | None = None,
         retryable: bool = False,
         attempts: int = 1,
         body: Any = None,

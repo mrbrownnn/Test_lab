@@ -101,34 +101,54 @@ def evaluate(facts: Facts) -> list[Finding]:
     # Checked before anything else. Every later rule assumes there is something
     # left over to allocate, and if there is not, that is the whole story.
     if facts.has_income and facts.has_expenses and facts.disposable_income <= 0:
-        found.append(Finding(
-            "cash_flow_negative", CRITICAL,
-            {"income": facts.monthly_income, "expense": facts.monthly_expense,
-             "gap": facts.monthly_expense - facts.monthly_income},
-        ))
+        found.append(
+            Finding(
+                "cash_flow_negative",
+                CRITICAL,
+                {
+                    "income": facts.monthly_income,
+                    "expense": facts.monthly_expense,
+                    "gap": facts.monthly_expense - facts.monthly_income,
+                },
+            )
+        )
 
     # ── Obligations against income ────────────────────────────────────────
     # Living costs plus minimum debt payments are both floors: neither can be cut
     # by rearranging a budget. When they alone exceed income, no allocation can
     # balance, and saying so is the advice — not a planning failure to retry.
-    if facts.has_income and (facts.monthly_expense + facts.total_min_payment
-                             > facts.monthly_income + 1.0):
-        found.append(Finding(
-            "obligations_exceed_income", CRITICAL,
-            {"income": facts.monthly_income, "expense": facts.monthly_expense,
-             "min_payment": facts.total_min_payment,
-             "gap": facts.monthly_expense + facts.total_min_payment - facts.monthly_income},
-        ))
+    if facts.has_income and (
+        facts.monthly_expense + facts.total_min_payment > facts.monthly_income + 1.0
+    ):
+        found.append(
+            Finding(
+                "obligations_exceed_income",
+                CRITICAL,
+                {
+                    "income": facts.monthly_income,
+                    "expense": facts.monthly_expense,
+                    "min_payment": facts.total_min_payment,
+                    "gap": facts.monthly_expense + facts.total_min_payment - facts.monthly_income,
+                },
+            )
+        )
 
     # ── Debt service ratio ────────────────────────────────────────────────
     if facts.has_debts and facts.has_income:
         ratio = facts.debt_service_ratio
         if ratio > DEBT_SERVICE_RATIO_LIMIT:
-            found.append(Finding(
-                "debt_service_ratio_high", CRITICAL,
-                {"ratio": ratio, "limit": DEBT_SERVICE_RATIO_LIMIT,
-                 "payment": facts.total_min_payment, "income": facts.monthly_income},
-            ))
+            found.append(
+                Finding(
+                    "debt_service_ratio_high",
+                    CRITICAL,
+                    {
+                        "ratio": ratio,
+                        "limit": DEBT_SERVICE_RATIO_LIMIT,
+                        "payment": facts.total_min_payment,
+                        "income": facts.monthly_income,
+                    },
+                )
+            )
 
     # ── Debt size relative to income ──────────────────────────────────────
     # The payment can look manageable while the balance still takes a decade to
@@ -137,58 +157,94 @@ def evaluate(facts: Facts) -> list[Finding]:
         annual_income = facts.monthly_income * 12
         years = facts.total_debt / annual_income if annual_income else 0.0
         if years > DEBT_TO_ANNUAL_INCOME_LIMIT:
-            found.append(Finding(
-                "debt_to_income_high", WARNING,
-                {"years_of_income": years, "total_debt": facts.total_debt,
-                 "annual_income": annual_income,
-                 "limit": DEBT_TO_ANNUAL_INCOME_LIMIT},
-            ))
+            found.append(
+                Finding(
+                    "debt_to_income_high",
+                    WARNING,
+                    {
+                        "years_of_income": years,
+                        "total_debt": facts.total_debt,
+                        "annual_income": annual_income,
+                        "limit": DEBT_TO_ANNUAL_INCOME_LIMIT,
+                    },
+                )
+            )
 
     # ── Debt versus investing ─────────────────────────────────────────────
     # Paying off an 8%/year debt is a risk-free 8%/year return. No portfolio
     # offers that with certainty, so the comparison is not close.
     if facts.has_debts and facts.highest_interest_rate > EXPECTED_INVESTMENT_RETURN:
-        found.append(Finding(
-            "debt_before_investing", WARNING,
-            {"rate": facts.highest_interest_rate,
-             "expected_return": EXPECTED_INVESTMENT_RETURN,
-             "total_debt": facts.total_debt},
-        ))
+        found.append(
+            Finding(
+                "debt_before_investing",
+                WARNING,
+                {
+                    "rate": facts.highest_interest_rate,
+                    "expected_return": EXPECTED_INVESTMENT_RETURN,
+                    "total_debt": facts.total_debt,
+                },
+            )
+        )
 
     # ── Emergency fund ────────────────────────────────────────────────────
     if facts.has_expenses:
-        found.append(Finding(
-            "emergency_fund_target", INFO,
-            {"months": emergency_fund_months(facts),
-             "amount": emergency_fund_target(facts),
-             "monthly_expense": facts.monthly_expense},
-        ))
+        found.append(
+            Finding(
+                "emergency_fund_target",
+                INFO,
+                {
+                    "months": emergency_fund_months(facts),
+                    "amount": emergency_fund_target(facts),
+                    "monthly_expense": facts.monthly_expense,
+                },
+            )
+        )
 
     # ── Savings goal feasibility ──────────────────────────────────────────
     required = facts.required_monthly_saving
     if required > 0 and facts.has_income:
         available = facts.free_cash_flow
         if required > max(available, 0.0) * GOAL_TOLERANCE:
-            found.append(Finding(
-                "savings_goal_infeasible", CRITICAL,
-                {"required": required, "available": available,
-                 "goal": facts.savings_goal, "months": facts.goal_months,
-                 "feasible_months": _months_to_reach(facts.savings_goal, available)},
-            ))
+            found.append(
+                Finding(
+                    "savings_goal_infeasible",
+                    CRITICAL,
+                    {
+                        "required": required,
+                        "available": available,
+                        "goal": facts.savings_goal,
+                        "months": facts.goal_months,
+                        "feasible_months": _months_to_reach(facts.savings_goal, available),
+                    },
+                )
+            )
         else:
-            found.append(Finding(
-                "savings_goal_feasible", INFO,
-                {"required": required, "available": available,
-                 "goal": facts.savings_goal, "months": facts.goal_months},
-            ))
+            found.append(
+                Finding(
+                    "savings_goal_feasible",
+                    INFO,
+                    {
+                        "required": required,
+                        "available": available,
+                        "goal": facts.savings_goal,
+                        "months": facts.goal_months,
+                    },
+                )
+            )
     elif facts.has_goal and facts.goal_months <= 0 and facts.has_income:
         # A goal with no deadline: still worth reporting how long it would take at
         # the current rate, which is more useful than asking for a deadline.
-        found.append(Finding(
-            "savings_goal_undated", INFO,
-            {"goal": facts.savings_goal, "available": facts.free_cash_flow,
-             "feasible_months": _months_to_reach(facts.savings_goal, facts.free_cash_flow)},
-        ))
+        found.append(
+            Finding(
+                "savings_goal_undated",
+                INFO,
+                {
+                    "goal": facts.savings_goal,
+                    "available": facts.free_cash_flow,
+                    "feasible_months": _months_to_reach(facts.savings_goal, facts.free_cash_flow),
+                },
+            )
+        )
 
     found.sort(key=lambda f: _SEVERITY_ORDER.get(f.severity, 9))
     return found

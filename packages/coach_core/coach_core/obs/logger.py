@@ -12,9 +12,10 @@ import os
 import re
 import sys
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from typing import Any, Iterator, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 # ─────────────────────────────────────────────────────────────────────────
 # stdout must be UTF-8. This service logs Vietnamese text (provider error
@@ -26,15 +27,13 @@ from typing import Any, Iterator, Optional
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
 
-request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "request_id", default="-"
-)
+request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
 # Usage totals live in a contextvar rather than a module-level dict keyed by
 # request id. The dict version leaks: any request that dies before its access log
 # runs — a cancelled SSE stream, a worker killed mid-turn — leaves its bucket
 # behind forever. A contextvar is collected with the context that owns it.
-_usage_var: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar(
+_usage_var: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "usage_totals", default=None
 )
 
@@ -58,7 +57,7 @@ def is_valid_request_id(value: str) -> bool:
     return bool(value) and bool(_ID_PATTERN.match(value))
 
 
-def coerce_request_id(value: Optional[str]) -> str:
+def coerce_request_id(value: str | None) -> str:
     """Accept a client-supplied id when it is well-formed, else mint a new one.
 
     Accepting an inbound ``X-Request-Id`` is what makes traces stitch together
@@ -72,7 +71,7 @@ def coerce_request_id(value: Optional[str]) -> str:
 
 
 @contextmanager
-def bind_request_id(value: Optional[str] = None) -> Iterator[str]:
+def bind_request_id(value: str | None = None) -> Iterator[str]:
     """Bind a request id and a fresh usage accumulator for the enclosed block.
 
     Yields:
@@ -93,7 +92,7 @@ def bind_request_id(value: Optional[str] = None) -> Iterator[str]:
         request_id_var.reset(id_token)
 
 
-def log(event: str, severity: str = "INFO", **fields: Any) -> Optional[str]:
+def log(event: str, severity: str = "INFO", **fields: Any) -> str | None:
     """Write one JSON line to stdout.
 
     ``request_id`` is attached automatically from the contextvar and is never
@@ -113,7 +112,7 @@ def log(event: str, severity: str = "INFO", **fields: Any) -> Optional[str]:
     record = {
         "event": event,
         "severity": severity.upper(),
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "request_id": request_id_var.get(),
         **fields,
     }

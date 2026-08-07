@@ -6,8 +6,8 @@ see :func:`enforce_turn_limits`.
 
 from __future__ import annotations
 
-import uuid
-from typing import Annotated, AsyncIterator, Optional
+from collections.abc import AsyncIterator
+from typing import Annotated
 
 from coach_core import obs
 from coach_platform import (
@@ -16,9 +16,9 @@ from coach_platform import (
     Principal,
     UserRepository,
 )
-from coach_platform.limits import budget_key
 from coach_platform.config import LimitSettings
 from coach_platform.db import transaction
+from coach_platform.limits import budget_key
 from coach_platform.models import User
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,7 +54,7 @@ def client_ip(request: Request) -> str:
 
 
 async def require_principal(
-    authorization: Annotated[Optional[str], Header()] = None,
+    authorization: Annotated[str | None, Header()] = None,
 ) -> Principal:
     """Verify the bearer token.
 

@@ -17,8 +17,8 @@ the model.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Optional
 
 from coach_core.agent.money import format_vnd
 
@@ -53,7 +53,8 @@ def _pct(value: float) -> str:
 
 def _cash_flow_negative(f: Facts, d: dict) -> Insight:
     return Insight(
-        "cash_flow_negative", 0,
+        "cash_flow_negative",
+        0,
         f"Chi tiêu {format_vnd(d['expense'])}/tháng đang vượt thu nhập "
         f"{format_vnd(d['income'])}/tháng, thiếu hụt {format_vnd(d['gap'])} mỗi tháng. "
         "Mọi kế hoạch tiết kiệm hay đầu tư đều vô nghĩa cho tới khi dòng tiền dương trở lại.",
@@ -63,7 +64,8 @@ def _cash_flow_negative(f: Facts, d: dict) -> Insight:
 
 def _obligations_exceed_income(f: Facts, d: dict) -> Insight:
     return Insight(
-        "obligations_exceed_income", 0,
+        "obligations_exceed_income",
+        0,
         f"Chi phí sinh hoạt {format_vnd(d['expense'])} cộng khoản trả nợ tối thiểu "
         f"{format_vnd(d['min_payment'])} đã vượt thu nhập {format_vnd(d['income'])} "
         f"mỗi tháng, thiếu {format_vnd(d['gap'])}. Đây là hai khoản không cắt được "
@@ -75,7 +77,8 @@ def _obligations_exceed_income(f: Facts, d: dict) -> Insight:
 
 def _debt_service_ratio_high(f: Facts, d: dict) -> Insight:
     return Insight(
-        "debt_service_ratio_high", 0,
+        "debt_service_ratio_high",
+        0,
         f"Riêng khoản trả nợ tối thiểu đã chiếm {_pct(d['ratio'])} thu nhập "
         f"(ngưỡng an toàn là {_pct(d['limit'])}). Dòng tiền gần như không còn chỗ "
         "để chịu một cú sốc bất ngờ.",
@@ -85,7 +88,8 @@ def _debt_service_ratio_high(f: Facts, d: dict) -> Insight:
 
 def _debt_to_income_high(f: Facts, d: dict) -> Insight:
     return Insight(
-        "debt_to_income_high", 1,
+        "debt_to_income_high",
+        1,
         f"Tổng nợ {format_vnd(d['total_debt'])} bằng khoảng "
         f"{d['years_of_income']:.1f} năm thu nhập. Đây là khoản lớn so với khả năng "
         "trả hiện tại, nên xử lý nợ cần đứng trước tích lũy tài sản.",
@@ -95,7 +99,8 @@ def _debt_to_income_high(f: Facts, d: dict) -> Insight:
 
 def _debt_before_investing(f: Facts, d: dict) -> Insight:
     return Insight(
-        "debt_before_investing", 1,
+        "debt_before_investing",
+        1,
         f"Khoản nợ lãi cao nhất đang ở mức {d['rate']:.1f}%/năm, cao hơn mức sinh lời "
         f"kỳ vọng khi đầu tư ({d['expected_return']:.1f}%/năm). Trả bớt nợ là khoản "
         "'lãi' chắc chắn, còn đầu tư thì không.",
@@ -105,7 +110,8 @@ def _debt_before_investing(f: Facts, d: dict) -> Insight:
 
 def _emergency_fund_target(f: Facts, d: dict) -> Insight:
     return Insight(
-        "emergency_fund_target", 2,
+        "emergency_fund_target",
+        2,
         f"Với chi tiêu {format_vnd(d['monthly_expense'])}/tháng, quỹ khẩn cấp nên ở "
         f"mức {format_vnd(d['amount'])} — tương đương {d['months']} tháng chi phí.",
         "Xây quỹ khẩn cấp trước khi bắt đầu đầu tư.",
@@ -114,11 +120,14 @@ def _emergency_fund_target(f: Facts, d: dict) -> Insight:
 
 def _savings_goal_infeasible(f: Facts, d: dict) -> Insight:
     reachable = d.get("feasible_months") or 0
-    tail = (f"Với dòng tiền còn lại, mục tiêu này cần khoảng {reachable} tháng."
-            if reachable else
-            "Với dòng tiền hiện tại thì mục tiêu này chưa thể đạt được.")
+    tail = (
+        f"Với dòng tiền còn lại, mục tiêu này cần khoảng {reachable} tháng."
+        if reachable
+        else "Với dòng tiền hiện tại thì mục tiêu này chưa thể đạt được."
+    )
     return Insight(
-        "savings_goal_infeasible", 0,
+        "savings_goal_infeasible",
+        0,
         f"Mục tiêu {format_vnd(d['goal'])} trong {d['months']} tháng đòi hỏi để ra "
         f"{format_vnd(d['required'])}/tháng, trong khi dòng tiền còn lại chỉ khoảng "
         f"{format_vnd(max(d['available'], 0))}/tháng. {tail}",
@@ -128,7 +137,8 @@ def _savings_goal_infeasible(f: Facts, d: dict) -> Insight:
 
 def _savings_goal_feasible(f: Facts, d: dict) -> Insight:
     return Insight(
-        "savings_goal_feasible", 2,
+        "savings_goal_feasible",
+        2,
         f"Mục tiêu {format_vnd(d['goal'])} trong {d['months']} tháng là khả thi: cần "
         f"{format_vnd(d['required'])}/tháng, dòng tiền còn lại khoảng "
         f"{format_vnd(max(d['available'], 0))}/tháng.",
@@ -140,13 +150,15 @@ def _savings_goal_undated(f: Facts, d: dict) -> Insight:
     reachable = d.get("feasible_months") or 0
     if not reachable:
         return Insight(
-            "savings_goal_undated", 1,
+            "savings_goal_undated",
+            1,
             f"Mục tiêu {format_vnd(d['goal'])} chưa có thời hạn, và dòng tiền hiện tại "
             "chưa dư ra đồng nào để tích lũy.",
             "Xác định thời hạn mong muốn và tạo khoản dư hàng tháng trước đã.",
         )
     return Insight(
-        "savings_goal_undated", 2,
+        "savings_goal_undated",
+        2,
         f"Mục tiêu {format_vnd(d['goal'])} chưa có thời hạn. Với mức dư "
         f"{format_vnd(d['available'])}/tháng thì cần khoảng {reachable} tháng.",
         "Chốt một thời hạn để kế hoạch có mốc theo dõi.",
@@ -180,7 +192,7 @@ def derive(facts: Facts, findings: list[rules.Finding]) -> list[Insight]:
     """
     out: list[Insight] = []
     for finding in findings:
-        builder: Optional[Callable[[Facts, dict], Insight]] = _BUILDERS.get(finding.code)
+        builder: Callable[[Facts, dict], Insight] | None = _BUILDERS.get(finding.code)
         if builder is None:
             continue
         try:

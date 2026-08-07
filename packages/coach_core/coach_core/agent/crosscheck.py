@@ -27,8 +27,9 @@ human typed?
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from typing import Any
 
 from coach_core.settings import settings
 
@@ -50,8 +51,8 @@ class Discrepancy:
 
     field_path: str
     model_value: float
-    text_value: Optional[float]
-    ratio: Optional[float]
+    text_value: float | None
+    ratio: float | None
     severity: str
 
     @property
@@ -78,9 +79,7 @@ class CrossCheckResult:
         """Codes and counts only. The values themselves are the user's money."""
         return {
             "crosscheck_mismatches": [d.code for d in self.discrepancies],
-            "crosscheck_corrected": sum(
-                1 for d in self.discrepancies if d.severity == "corrected"
-            ),
+            "crosscheck_corrected": sum(1 for d in self.discrepancies if d.severity == "corrected"),
             "crosscheck_flagged": len(self.flagged),
         }
 
@@ -99,11 +98,11 @@ def _mismatched(model_value: float, text_value: float, factor: float) -> bool:
 
 
 def check_extracted(
-    values: Mapping[str, Optional[float]],
+    values: Mapping[str, float | None],
     source_text: str,
     *,
-    factor: Optional[float] = None,
-) -> tuple[dict[str, Optional[float]], CrossCheckResult]:
+    factor: float | None = None,
+) -> tuple[dict[str, float | None], CrossCheckResult]:
     """Correct router-extracted amounts against the sentence they came from.
 
     Args:
@@ -126,7 +125,7 @@ def check_extracted(
     """
     threshold = factor if factor is not None else settings().magnitude_mismatch_factor
     from_text = parse_money(source_text)
-    out: dict[str, Optional[float]] = dict(values)
+    out: dict[str, float | None] = dict(values)
     result = CrossCheckResult()
 
     if from_text is None:
@@ -155,12 +154,12 @@ def check_extracted(
 
 
 def check_itemised(
-    items: Optional[Sequence[Mapping[str, Any]]],
+    items: Sequence[Mapping[str, Any]] | None,
     amount_key: str,
     source_text: str,
     *,
     prefix: str,
-    factor: Optional[float] = None,
+    factor: float | None = None,
 ) -> tuple[list[dict[str, Any]], CrossCheckResult]:
     """Correct amounts in a LIST of extracted items (debts, expenses).
 
@@ -203,8 +202,7 @@ def check_itemised(
         value = item.get(amount_key)
         if not isinstance(value, (int, float)) or value == 0:
             continue
-        nearest = candidates[index] if positional else _best_scale_match(
-            float(value), candidates)
+        nearest = candidates[index] if positional else _best_scale_match(float(value), candidates)
         if not _mismatched(float(value), nearest, threshold):
             continue
         result.discrepancies.append(
@@ -234,6 +232,7 @@ def _best_scale_match(value: float, candidates: list[float]) -> float:
     because 50_000_000/300 is numerically closer to 1 than 300_000_000/300 is.
     That corrupts the value it was supposed to repair.
     """
+
     def distance(candidate: float) -> float:
         ratio = candidate / value
         if ratio <= 0:
@@ -259,7 +258,7 @@ def check_analyst_amounts(
     source_texts: Iterable[str] = (),
     known_amounts: Iterable[float] = (),
     *,
-    factor: Optional[float] = None,
+    factor: float | None = None,
 ) -> CrossCheckResult:
     """Flag analyst amounts that are out of scale with the material analysed.
 
@@ -314,8 +313,17 @@ def check_analyst_amounts(
 # flagging a 12-month horizon as an implausible amount would train everyone to
 # ignore this check.
 _AMOUNT_FIELDS = frozenset(
-    {"amount", "monthly_payment", "monthly_saving", "total", "target",
-     "principal", "balance", "so_tien", "muc_tieu"}
+    {
+        "amount",
+        "monthly_payment",
+        "monthly_saving",
+        "total",
+        "target",
+        "principal",
+        "balance",
+        "so_tien",
+        "muc_tieu",
+    }
 )
 
 

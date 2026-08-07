@@ -9,7 +9,7 @@ is built from, and an SDK would hide it behind an object.
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -23,14 +23,12 @@ from .transport import LLMTransportError, build_client, post_with_retry
 class OpenAIClient:
     name = "openai"
 
-    def __init__(self, cfg: CoreSettings, http: Optional[httpx.AsyncClient] = None) -> None:
+    def __init__(self, cfg: CoreSettings, http: httpx.AsyncClient | None = None) -> None:
         self._cfg = cfg
         self.model = cfg.model_name
         self._http = http or build_client(cfg)
 
-    async def complete(
-        self, *, system: str, user: str, json_mode: bool = False
-    ) -> LLMResult:
+    async def complete(self, *, system: str, user: str, json_mode: bool = False) -> LLMResult:
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": [
@@ -43,15 +41,21 @@ class OpenAIClient:
 
         started = time.perf_counter()
 
-        def record_failure(status: Optional[int], error: str, duration_ms: float) -> None:
+        def record_failure(status: int | None, error: str, duration_ms: float) -> None:
             obs.record_llm_call(
-                provider=self.name, model=self.model, duration_ms=duration_ms,
-                prompt_tokens=0, completion_tokens=0, finish_reason=None, error=error,
+                provider=self.name,
+                model=self.model,
+                duration_ms=duration_ms,
+                prompt_tokens=0,
+                completion_tokens=0,
+                finish_reason=None,
+                error=error,
             )
 
         try:
             response, attempts = await post_with_retry(
-                self._http, f"{self._cfg.openai_base_url}/chat/completions",
+                self._http,
+                f"{self._cfg.openai_base_url}/chat/completions",
                 json=payload,
                 headers={
                     "Authorization": f"Bearer {self._cfg.api_key}",
@@ -62,8 +66,10 @@ class OpenAIClient:
         except LLMTransportError as err:
             raise LLMError(
                 f"OpenAI call failed: {err}",
-                status=err.status, retryable=err.retryable,
-                attempts=err.attempts, body=err.body,
+                status=err.status,
+                retryable=err.retryable,
+                attempts=err.attempts,
+                body=err.body,
             ) from err
 
         data = response.json()
@@ -79,7 +85,8 @@ class OpenAIClient:
         )
 
         obs.record_llm_call(
-            provider=self.name, model=self.model,
+            provider=self.name,
+            model=self.model,
             duration_ms=round((time.perf_counter() - started) * 1000, 1),
             prompt_tokens=result.prompt_tokens,
             completion_tokens=result.completion_tokens,

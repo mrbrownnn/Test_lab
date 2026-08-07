@@ -12,8 +12,6 @@ facts about an AI request.
 
 from __future__ import annotations
 
-from typing import Optional
-
 from .logger import log, pop_usage
 
 
@@ -23,8 +21,8 @@ def log_access(
     status: int,
     duration_ms: float,
     *,
-    user_id: Optional[str] = None,
-    turn_id: Optional[str] = None,
+    user_id: str | None = None,
+    turn_id: str | None = None,
 ) -> dict:
     """Close out an HTTP request with its token and cost totals attached.
 

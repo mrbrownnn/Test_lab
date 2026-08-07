@@ -11,7 +11,7 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from coach_core import obs
 from coach_core.agent import run_turn
@@ -20,8 +20,8 @@ from coach_core.settings import settings as core_settings
 from coach_platform import (
     AuditRepository,
     EventBus,
-    LiveEvent,
     Limiter,
+    LiveEvent,
     SessionRepository,
     TurnJob,
     TurnRepository,
@@ -47,7 +47,7 @@ class ExecutionOutcome:
 
     status: TurnStatus
     retryable: bool = False
-    reason: Optional[str] = None
+    reason: str | None = None
 
 
 class TurnExecutor:
@@ -99,7 +99,7 @@ class TurnExecutor:
                 # turn, not per call.
                 async with asyncio.timeout(self._deadline_s):
                     result = await self._run(job)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 return await self._fail(
                     job,
                     status=TurnStatus.DEADLINE_EXCEEDED,
@@ -119,7 +119,7 @@ class TurnExecutor:
                     retryable=exc.retryable,
                     duration_ms=(time.perf_counter() - started) * 1000,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 return await self._fail(
                     job,
                     status=TurnStatus.FAILED,
@@ -169,9 +169,7 @@ class TurnExecutor:
 
         return result
 
-    async def _record_usage(
-        self, db: Any, job: TurnJob, result: dict[str, Any]
-    ) -> None:
+    async def _record_usage(self, db: Any, job: TurnJob, result: dict[str, Any]) -> None:
         """Write the turn's spend to the ledger and settle the reservation.
 
         The ledger is the source of truth, separate from the logs on purpose:
@@ -248,7 +246,7 @@ class TurnExecutor:
         reason: str,
         retryable: bool,
         duration_ms: float,
-        error: Optional[str] = None,
+        error: str | None = None,
     ) -> ExecutionOutcome:
         """Record a failure and tell the user something true about it.
 
@@ -294,16 +292,12 @@ class TurnExecutor:
         """
         try:
             async with transaction() as db:
-                event = await TurnRepository(db).append_event(
-                    turn_id, kind=kind, payload=payload
-                )
+                event = await TurnRepository(db).append_event(turn_id, kind=kind, payload=payload)
                 sequence = event.sequence
             await self._events.publish(
-                LiveEvent(
-                    turn_id=turn_id, sequence=sequence, kind=kind, payload=payload
-                )
+                LiveEvent(turn_id=turn_id, sequence=sequence, kind=kind, payload=payload)
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             obs.log(
                 "event_publish_failed",
                 severity="WARNING",
@@ -314,9 +308,7 @@ class TurnExecutor:
 
 
 _APOLOGY = {
-    TurnStatus.FAILED: (
-        "Xin lỗi, mình chưa xử lý được câu này. Bạn thử lại sau ít phút nhé."
-    ),
+    TurnStatus.FAILED: ("Xin lỗi, mình chưa xử lý được câu này. Bạn thử lại sau ít phút nhé."),
     TurnStatus.DEADLINE_EXCEEDED: (
         "Câu hỏi này cần nhiều thời gian hơn mình có. Bạn thử chia nhỏ ra, "
         "ví dụ hỏi riêng về chi tiêu trước, rồi đến kế hoạch tiết kiệm."

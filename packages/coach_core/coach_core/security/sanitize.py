@@ -26,8 +26,8 @@ _INVISIBLE = re.compile(
     "​-‏"  # zero-width space/joiner + LTR/RTL mark
     "‪-‮"  # bidi embedding/override — reverses display order
     "⁠-⁤"  # word joiner, invisible operators
-    "᠎﻿"   # mongolian vowel separator, BOM
-    "­"         # soft hyphen
+    "᠎﻿"  # mongolian vowel separator, BOM
+    "­"  # soft hyphen
     "]"
 )
 
@@ -39,12 +39,36 @@ _INVISIBLE = re.compile(
 # "ignore" written with a Cyrillic о sails past every ASCII regex.
 # The table below only covers the pairs actually abused in practice, not all.
 # ─────────────────────────────────────────────────────────────────────────
-_HOMOGLYPHS = str.maketrans({
-    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x",
-    "і": "i", "ѕ": "s", "ԁ": "d", "ɡ": "g", "ӏ": "l",
-    "А": "A", "Е": "E", "О": "O", "Р": "P", "С": "C", "У": "Y", "Х": "X",
-    "Ι": "I", "Ο": "O", "Ρ": "P", "Τ": "T", "Α": "A", "Β": "B", "Ε": "E",
-})
+_HOMOGLYPHS = str.maketrans(
+    {
+        "а": "a",
+        "е": "e",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "у": "y",
+        "х": "x",
+        "і": "i",
+        "ѕ": "s",
+        "ԁ": "d",
+        "ɡ": "g",
+        "ӏ": "l",
+        "А": "A",
+        "Е": "E",
+        "О": "O",
+        "Р": "P",
+        "С": "C",
+        "У": "Y",
+        "Х": "X",
+        "Ι": "I",
+        "Ο": "O",
+        "Ρ": "P",
+        "Τ": "T",
+        "Α": "A",
+        "Β": "B",
+        "Ε": "E",
+    }
+)
 
 _EXTRA_SPACES = re.compile(r"[ \t ]{3,}")
 _EXTRA_BLANK_LINES = re.compile(r"\n{4,}")

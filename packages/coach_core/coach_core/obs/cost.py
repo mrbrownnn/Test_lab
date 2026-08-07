@@ -65,9 +65,7 @@ def price_per_1k(direction: str, provider: str | None = None) -> Decimal:
         return Decimal(fallback)
 
 
-def estimate_cost(
-    prompt_tokens: int, completion_tokens: int, provider: str | None = None
-) -> float:
+def estimate_cost(prompt_tokens: int, completion_tokens: int, provider: str | None = None) -> float:
     """USD cost of one model call.
 
     Args:

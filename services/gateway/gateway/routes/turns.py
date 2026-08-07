@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Annotated, Any, AsyncIterator, Optional
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
 
 from coach_core import obs
 from coach_core.settings import settings as core_settings
@@ -56,10 +57,10 @@ class TurnAccepted(BaseModel):
 class TurnView(BaseModel):
     turn_id: uuid.UUID
     status: TurnStatus
-    reply: Optional[str] = None
+    reply: str | None = None
     steps: list[Any] = Field(default_factory=list)
-    confidence: Optional[str] = None
-    failure_reason: Optional[str] = None
+    confidence: str | None = None
+    failure_reason: str | None = None
 
 
 @router.post("/sessions", status_code=status.HTTP_201_CREATED)
@@ -80,7 +81,7 @@ async def create_turn(
     db: DbSession,
     response: Response,
     reserved_tokens: Annotated[float, Depends(enforce_turn_limits)],
-    idempotency_key: Annotated[Optional[str], Header(alias="Idempotency-Key")] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> TurnAccepted:
     """Accept a turn for processing.
 
@@ -109,7 +110,8 @@ async def create_turn(
 
     if created:
         await turns.append_event(
-            turn.id, kind="accepted", payload={"status": TurnStatus.QUEUED.value})
+            turn.id, kind="accepted", payload={"status": TurnStatus.QUEUED.value}
+        )
         # Publish AFTER the transaction commits, not here — see the note in
         # ``main.py`` on why this is deferred to a background task.
         _schedule_publish(
@@ -160,7 +162,7 @@ async def stream_turn(
     request: Request,
     user: CurrentUser,
     db: DbSession,
-    last_event_id: Annotated[Optional[str], Header(alias="Last-Event-ID")] = None,
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> StreamingResponse:
     """Stream a turn's progress as Server-Sent Events.
 
@@ -227,9 +229,7 @@ async def stream_turn(
 
 
 @router.get("/sessions/{session_id}", dependencies=[Depends(enforce_read_limits)])
-async def get_session_state(
-    session_id: uuid.UUID, user: CurrentUser, db: DbSession
-) -> dict:
+async def get_session_state(session_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
     """The four data cards: profile, budget, savings, debt."""
     repo = SessionRepository(db)
     session = await repo.get_owned(session_id, user.id)
@@ -253,9 +253,7 @@ async def get_session_state(
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_session(
-    session_id: uuid.UUID, user: CurrentUser, db: DbSession
-) -> Response:
+async def delete_session(session_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Response:
     """Delete a conversation and everything derived from it.
 
     A financial profile the user cannot delete is a liability, not a feature —
@@ -278,7 +276,7 @@ async def delete_session(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _parse_last_event_id(raw: Optional[str]) -> int:
+def _parse_last_event_id(raw: str | None) -> int:
     """Read ``Last-Event-ID``, treating anything malformed as "from the start".
 
     Client-supplied and therefore untrusted. A negative or non-numeric value must
@@ -294,11 +292,7 @@ def _parse_last_event_id(raw: Optional[str]) -> int:
 def _sse(sequence: int, kind: str, payload: dict) -> str:
     import json
 
-    return (
-        f"id: {sequence}\n"
-        f"event: {kind}\n"
-        f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-    )
+    return f"id: {sequence}\nevent: {kind}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 def _schedule_publish(*, request_job: TurnJob, reserved_tokens: float) -> None:
@@ -317,7 +311,7 @@ def _schedule_publish(*, request_job: TurnJob, reserved_tokens: float) -> None:
     async def publish() -> None:
         try:
             await state.queue.publish(request_job)
-        except Exception as exc:  # noqa: BLE001 — logged, never raised into the response
+        except Exception as exc:
             # The turn row exists and is QUEUED, so the stalled-turn sweep will
             # eventually fail it rather than leaving the client waiting forever.
             obs.log(
@@ -327,4 +321,15 @@ def _schedule_publish(*, request_job: TurnJob, reserved_tokens: float) -> None:
                 error=obs.safe_error(exc),
             )
 
-    asyncio.get_running_loop().create_task(publish())
+    # The reference is held deliberately. The event loop keeps only a WEAK
+    # reference to a running task, so a task nobody else refers to can be
+    # garbage-collected mid-await — here that means the turn is silently never
+    # queued, and the user waits for an answer no worker was ever told to
+    # produce. Discarding on completion keeps the set from growing.
+    task = asyncio.get_running_loop().create_task(publish())
+    _pending_publishes.add(task)
+    task.add_done_callback(_pending_publishes.discard)
+
+
+# Strong references to in-flight publish tasks. See _schedule_publish.
+_pending_publishes: set[asyncio.Task] = set()

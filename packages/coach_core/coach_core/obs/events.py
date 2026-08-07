@@ -14,7 +14,7 @@ where the service sees itself.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from .cost import estimate_cost
 from .logger import add_usage, log
@@ -23,8 +23,16 @@ from .redact import mask_amounts
 # Step statuses that mean the turn produced less than it should have. Split out
 # so alerting can key on a name rather than re-deriving the list in a query.
 DEGRADED_STATUSES = frozenset(
-    {"llm_error", "schema_invalid", "skipped_max_steps", "incomplete",
-     "numbers_changed", "empty", "review_failed", "deadline_exceeded"}
+    {
+        "llm_error",
+        "schema_invalid",
+        "skipped_max_steps",
+        "incomplete",
+        "numbers_changed",
+        "empty",
+        "review_failed",
+        "deadline_exceeded",
+    }
 )
 
 
@@ -35,8 +43,8 @@ def record_llm_call(
     duration_ms: float,
     prompt_tokens: int,
     completion_tokens: int,
-    finish_reason: Optional[str] = None,
-    error: Optional[str] = None,
+    finish_reason: str | None = None,
+    error: str | None = None,
     attempts: int = 1,
 ) -> float:
     """Log one model call and add its cost to the current request's total.
@@ -94,7 +102,7 @@ def record_step(
     name: str,
     duration_ms: float,
     status: str,
-    detail: Optional[dict[str, Any]] = None,
+    detail: dict[str, Any] | None = None,
 ) -> None:
     """Log one step of a turn: which step, how long, and how it went.
 

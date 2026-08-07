@@ -23,8 +23,8 @@ Prompt says "should". Code says "does".
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Sequence, Optional
 
 from coach_core.agent import slots
 
@@ -92,8 +92,7 @@ class Allocation:
 
     @property
     def total(self) -> float:
-        return (self.living + self.debt_payment + self.emergency_fund
-                + self.saving + self.investing)
+        return self.living + self.debt_payment + self.emergency_fund + self.saving + self.investing
 
     def items(self) -> list[tuple[str, str, float]]:
         """(code, label, amount) for every non-zero line, in priority order."""
@@ -124,14 +123,14 @@ class Plan:
             when the planner built the list itself, ``none`` when nothing runs.
     """
 
-    goal: Optional[str] = None
+    goal: str | None = None
     known: list[str] = field(default_factory=list)
     missing_required: list[str] = field(default_factory=list)
     missing_optional: list[str] = field(default_factory=list)
     decision: str = RESPOND
     tools: list[str] = field(default_factory=list)
     stages: list[Stage] = field(default_factory=list)
-    allocation: Optional[Allocation] = None
+    allocation: Allocation | None = None
     source: str = "none"
 
     @property
@@ -172,7 +171,7 @@ def _valid_tools(proposed, facts: Facts) -> list[str]:
     return kept
 
 
-def _derive_tools(goal: Optional[str], facts: Facts) -> list[str]:
+def _derive_tools(goal: str | None, facts: Facts) -> list[str]:
     """Build the tool list from the intent when the model did not give a usable one."""
     if goal == "full":
         wanted = list(TOOL_DEPENDENCY_ORDER)
@@ -193,20 +192,22 @@ def _stages(tools: list[str], facts: Facts, findings: list[rules.Finding]) -> li
     planned: list[tuple[str, str, tuple[str, ...]]] = []
 
     if rules.has(findings, "cash_flow_negative") or "budget" in tools:
-        planned.append(("cash_flow", "Ổn định dòng tiền",
-                        ("budget",) if "budget" in tools else ()))
+        planned.append(("cash_flow", "Ổn định dòng tiền", ("budget",) if "budget" in tools else ()))
     if facts.has_debts or "debt" in tools:
         planned.append(("debt", "Xử lý nợ", ("debt",) if "debt" in tools else ()))
     if facts.has_goal or facts.has_income or "savings" in tools:
-        planned.append(("savings", "Quỹ khẩn cấp và tiết kiệm",
-                        ("savings",) if "savings" in tools else ()))
+        planned.append(
+            ("savings", "Quỹ khẩn cấp và tiết kiệm", ("savings",) if "savings" in tools else ())
+        )
     planned.append(("recommend", "Khuyến nghị và theo dõi", ()))
 
-    return [Stage(order=i, code=code, title=title, tools=tls)
-            for i, (code, title, tls) in enumerate(planned, start=1)]
+    return [
+        Stage(order=i, code=code, title=title, tools=tls)
+        for i, (code, title, tls) in enumerate(planned, start=1)
+    ]
 
 
-def build_allocation(facts: Facts, findings: list[rules.Finding]) -> Optional[Allocation]:
+def build_allocation(facts: Facts, findings: list[rules.Finding]) -> Allocation | None:
     """Split the monthly income into a waterfall, in strict priority order.
 
     The order is the whole point, and it comes straight from the rules in Layer 2:
@@ -269,11 +270,11 @@ def build_allocation(facts: Facts, findings: list[rules.Finding]) -> Optional[Al
 
 
 def build(
-    goal: Optional[str],
+    goal: str | None,
     facts: Facts,
     profile: dict,
-    findings: Optional[list[rules.Finding]] = None,
-    llm_tools: Optional[Sequence[str]] = None,
+    findings: list[rules.Finding] | None = None,
+    llm_tools: Sequence[str] | None = None,
     llm_wants_to_ask: bool = False,
 ) -> Plan:
     """Produce the execution plan for this turn.
@@ -295,8 +296,13 @@ def build(
     findings = rules.evaluate(facts) if findings is None else findings
 
     if goal is None:
-        return Plan(goal=None, decision=RESPOND, source="none",
-                    stages=[], allocation=build_allocation(facts, findings))
+        return Plan(
+            goal=None,
+            decision=RESPOND,
+            source="none",
+            stages=[],
+            allocation=build_allocation(facts, findings),
+        )
 
     required = slots.MINIMUM_SLOTS.get(goal, [])
     missing_required = slots.missing_slots(goal, profile)
@@ -307,10 +313,15 @@ def build(
         # Genuinely blocked. Ask for the first missing slot and run nothing —
         # a tool fed a zero produces a confident, wrong plan.
         return Plan(
-            goal=goal, known=known,
-            missing_required=missing_required, missing_optional=missing_optional,
-            decision=ASK_USER, tools=[], stages=[],
-            allocation=build_allocation(facts, findings), source="none",
+            goal=goal,
+            known=known,
+            missing_required=missing_required,
+            missing_optional=missing_optional,
+            decision=ASK_USER,
+            tools=[],
+            stages=[],
+            allocation=build_allocation(facts, findings),
+            source="none",
         )
 
     tools = _valid_tools(llm_tools, facts)
@@ -324,9 +335,12 @@ def build(
     _ = llm_wants_to_ask
 
     return Plan(
-        goal=goal, known=known,
-        missing_required=[], missing_optional=missing_optional,
-        decision=RESPOND, tools=tools,
+        goal=goal,
+        known=known,
+        missing_required=[],
+        missing_optional=missing_optional,
+        decision=RESPOND,
+        tools=tools,
         stages=_stages(tools, facts, findings),
         allocation=build_allocation(facts, findings),
         source=source,

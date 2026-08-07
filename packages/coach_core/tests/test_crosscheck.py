@@ -12,7 +12,6 @@ Not one test here calls a model.
 from __future__ import annotations
 
 import pytest
-
 from coach_core.agent import crosscheck as cc
 from coach_core.agent.money import parse_all_money
 
@@ -20,7 +19,9 @@ from coach_core.agent.money import parse_all_money
 class TestParseAllMoney:
     def test_finds_every_amount_in_order(self):
         assert parse_all_money("lương 10 triệu, nhà 2,4 triệu, nợ 500 nghìn") == [
-            10_000_000.0, 2_400_000.0, 500_000.0,
+            10_000_000.0,
+            2_400_000.0,
+            500_000.0,
         ]
 
     def test_bare_number_without_a_unit_is_not_an_amount(self):
@@ -39,8 +40,7 @@ class TestCheckExtracted:
         assert result.discrepancies[0].severity == "corrected"
 
     def test_correct_value_is_left_alone(self):
-        values, result = cc.check_extracted(
-            {"monthly_income": 10_000_000}, "lương 10 triệu")
+        values, result = cc.check_extracted({"monthly_income": 10_000_000}, "lương 10 triệu")
         assert values["monthly_income"] == 10_000_000
         assert result.ok
 
@@ -51,22 +51,19 @@ class TestCheckExtracted:
         assert values["monthly_income"] == 10_000_000.0
 
     def test_no_unit_in_sentence_means_no_correction(self):
-        values, result = cc.check_extracted(
-            {"monthly_income": 8_000_000}, "thu nhập 8000000")
+        values, result = cc.check_extracted({"monthly_income": 8_000_000}, "thu nhập 8000000")
         assert values["monthly_income"] == 8_000_000
         assert result.ok
 
     def test_none_passes_through(self):
-        values, result = cc.check_extracted(
-            {"monthly_income": None}, "lương 10 triệu")
+        values, result = cc.check_extracted({"monthly_income": None}, "lương 10 triệu")
         assert values["monthly_income"] is None
         assert result.ok
 
     def test_rounding_is_not_a_mismatch(self):
         # The threshold is deliberately wide. Arguing with the model about
         # 2.4 vs 2.4 million is not what this is for.
-        values, result = cc.check_extracted(
-            {"savings_goal": 2_400_000}, "để dành 2,4 triệu")
+        values, result = cc.check_extracted({"savings_goal": 2_400_000}, "để dành 2,4 triệu")
         assert result.ok
         assert values["savings_goal"] == 2_400_000
 
@@ -79,7 +76,9 @@ class TestCheckItemised:
         # sentence rewrites the 300-million car loan as 50 million.
         items, result = cc.check_itemised(
             [{"name": "the", "amount": 50}, {"name": "xe", "amount": 300}],
-            "amount", self.SENTENCE, prefix="debts",
+            "amount",
+            self.SENTENCE,
+            prefix="debts",
         )
         assert [i["amount"] for i in items] == [50_000_000.0, 300_000_000.0]
         assert len(result.discrepancies) == 2
@@ -89,20 +88,25 @@ class TestCheckItemised:
         # does not apply, so the scale heuristic has to pick 300 triệu, not the
         # numerically-closer 50 triệu.
         items, _ = cc.check_itemised(
-            [{"name": "xe", "amount": 300}], "amount", self.SENTENCE, prefix="debts")
+            [{"name": "xe", "amount": 300}], "amount", self.SENTENCE, prefix="debts"
+        )
         assert items[0]["amount"] == 300_000_000.0
 
     def test_already_correct_items_are_untouched(self):
         items, result = cc.check_itemised(
             [{"name": "xe", "amount": 300_000_000}],
-            "amount", "vay mua xe 300 triệu", prefix="debts",
+            "amount",
+            "vay mua xe 300 triệu",
+            prefix="debts",
         )
         assert result.ok
         assert items[0]["amount"] == 300_000_000
 
     def test_no_amounts_in_sentence_is_a_no_op(self):
         items, result = cc.check_itemised(
-            [{"name": "xe", "amount": 300}], "amount", "tôi có một khoản vay",
+            [{"name": "xe", "amount": 300}],
+            "amount",
+            "tôi có một khoản vay",
             prefix="debts",
         )
         assert result.ok
@@ -125,12 +129,15 @@ class TestCheckAnalystAmounts:
             source_texts=["lương 10 triệu"],
         )
         assert result.flagged
-        assert result.flagged[0].severity == "flagged", "analyst values must never be silently overwritten"
+        assert result.flagged[0].severity == "flagged", (
+            "analyst values must never be silently overwritten"
+        )
 
     def test_derived_figure_within_scale_is_accepted(self):
         # Analysts legitimately compute numbers that appear nowhere in the input.
         result = cc.check_analyst_amounts(
-            {"monthly_payment": 3_000_000}, source_texts=["lương 10 triệu"])
+            {"monthly_payment": 3_000_000}, source_texts=["lương 10 triệu"]
+        )
         assert result.ok
 
     def test_stored_profile_amounts_count_as_known(self):
@@ -152,7 +159,8 @@ class TestCheckAnalystAmounts:
         # A 12-month horizon is not an implausible amount. Flagging it would
         # train everyone to ignore this check.
         result = cc.check_analyst_amounts(
-            {"months": 12, "interest_rate": 18.5}, source_texts=["lương 10 triệu"])
+            {"months": 12, "interest_rate": 18.5}, source_texts=["lương 10 triệu"]
+        )
         assert result.ok
 
     def test_nested_amounts_are_reached(self):
@@ -174,7 +182,7 @@ class TestLogFields:
 @pytest.mark.parametrize(
     ("model_value", "text_value", "expected"),
     [
-        (10, 10_000_000, True),        # magnitude dropped
+        (10, 10_000_000, True),  # magnitude dropped
         (10_000_000, 10_000_000, False),
         (2_400_000, 2_500_000, False),  # rounding, not a slip
         (0, 0, False),

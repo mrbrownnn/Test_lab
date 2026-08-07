@@ -14,9 +14,8 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from fakeredis import FakeAsyncRedis
-
 from coach_platform.limits import Limiter
+from fakeredis import FakeAsyncRedis
 
 
 @pytest.fixture
@@ -77,10 +76,9 @@ class TestTokenBucket:
         # Python, concurrent callers all read the same remaining count and all
         # proceed — the exact burst the limiter exists to prevent.
         limiter = Limiter(redis, clock=FakeClock())
-        results = await asyncio.gather(*[
-            limiter.check_rate("u1", capacity=5, refill_per_second=1)
-            for _ in range(20)
-        ])
+        results = await asyncio.gather(
+            *[limiter.check_rate("u1", capacity=5, refill_per_second=1) for _ in range(20)]
+        )
         assert sum(r.allowed for r in results) == 5
 
     async def test_cost_charges_more_than_one_token(self, redis):
@@ -88,7 +86,9 @@ class TestTokenBucket:
         # polling into uselessness or lets turns through far too fast.
         limiter = Limiter(redis, clock=FakeClock())
         assert (await limiter.check_rate("u1", capacity=10, refill_per_second=1, cost=8)).allowed
-        assert not (await limiter.check_rate("u1", capacity=10, refill_per_second=1, cost=8)).allowed
+        assert not (
+            await limiter.check_rate("u1", capacity=10, refill_per_second=1, cost=8)
+        ).allowed
 
     async def test_headers_present_on_allowed_requests_too(self, redis):
         limiter = Limiter(redis, clock=FakeClock())
@@ -129,9 +129,9 @@ class TestBudget:
 
     async def test_concurrent_charges_cannot_overshoot(self, redis):
         limiter = Limiter(redis)
-        results = await asyncio.gather(*[
-            limiter.charge_budget("u1", amount=10, limit=50) for _ in range(20)
-        ])
+        results = await asyncio.gather(
+            *[limiter.charge_budget("u1", amount=10, limit=50) for _ in range(20)]
+        )
         assert sum(r.allowed for r in results) == 5
         assert await limiter.peek_budget("u1") == pytest.approx(50)
 

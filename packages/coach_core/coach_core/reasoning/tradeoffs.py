@@ -12,8 +12,7 @@ speaking, avalanche saves more".
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
 
 from coach_core.agent.money import format_vnd
 
@@ -71,7 +70,7 @@ class TradeOff:
     reason: str
 
     @property
-    def chosen_option(self) -> Optional[Option]:
+    def chosen_option(self) -> Option | None:
         return next((o for o in self.options if o.code == self.chosen), None)
 
 
@@ -84,8 +83,7 @@ class PayoffOutcome:
     finished: bool = False
 
 
-def simulate_payoff(debts: tuple[Debt, ...], monthly_budget: float,
-                    strategy: str) -> PayoffOutcome:
+def simulate_payoff(debts: tuple[Debt, ...], monthly_budget: float, strategy: str) -> PayoffOutcome:
     """Simulate paying off every debt, month by month.
 
     Args:
@@ -106,9 +104,16 @@ def simulate_payoff(debts: tuple[Debt, ...], monthly_budget: float,
     if not debts or monthly_budget <= 0:
         return PayoffOutcome()
 
-    balances = [[d.name, float(d.amount), float(d.interest_rate),
-                 float(d.min_payment) if d.min_payment is not None else 0.0]
-                for d in debts if d.amount > 0]
+    balances = [
+        [
+            d.name,
+            float(d.amount),
+            float(d.interest_rate),
+            float(d.min_payment) if d.min_payment is not None else 0.0,
+        ]
+        for d in debts
+        if d.amount > 0
+    ]
     if not balances:
         return PayoffOutcome(finished=True)
 
@@ -149,50 +154,67 @@ def simulate_payoff(debts: tuple[Debt, ...], monthly_budget: float,
             break
 
     finished = all(b[1] <= 0.005 for b in balances)
-    return PayoffOutcome(months=months, total_interest=round(total_interest, 2),
-                         finished=finished)
+    return PayoffOutcome(months=months, total_interest=round(total_interest, 2), finished=finished)
 
 
-def _debt_versus_investing(facts: Facts, findings: list[rules.Finding]) -> Optional[TradeOff]:
+def _debt_versus_investing(facts: Facts, findings: list[rules.Finding]) -> TradeOff | None:
     if not facts.has_debts or facts.free_cash_flow <= 0:
         return None
 
     rate = facts.highest_interest_rate
     expected = rules.EXPECTED_INVESTMENT_RETURN
     pay_first = Option(
-        "pay_debt_first", "Ưu tiên trả nợ",
-        pros=(f"Giảm lãi phải trả, tương đương lợi suất chắc chắn {rate:.1f}%/năm",
-              "Giảm rủi ro: hết nợ là hết áp lực trả hàng tháng"),
+        "pay_debt_first",
+        "Ưu tiên trả nợ",
+        pros=(
+            f"Giảm lãi phải trả, tương đương lợi suất chắc chắn {rate:.1f}%/năm",
+            "Giảm rủi ro: hết nợ là hết áp lực trả hàng tháng",
+        ),
         cons=("Tài sản đầu tư tăng chậm hơn trong giai đoạn đầu",),
         score=rate,
     )
     invest_too = Option(
-        "invest_in_parallel", "Đầu tư song song",
-        pros=(f"Tài sản bắt đầu tăng sớm, kỳ vọng {expected:.1f}%/năm",
-              "Tận dụng được thời gian, yếu tố quan trọng nhất của lãi kép"),
-        cons=("Chịu biến động thị trường trong khi vẫn còn áp lực nợ",
-              "Lợi suất đầu tư là kỳ vọng, còn lãi vay là chắc chắn"),
+        "invest_in_parallel",
+        "Đầu tư song song",
+        pros=(
+            f"Tài sản bắt đầu tăng sớm, kỳ vọng {expected:.1f}%/năm",
+            "Tận dụng được thời gian, yếu tố quan trọng nhất của lãi kép",
+        ),
+        cons=(
+            "Chịu biến động thị trường trong khi vẫn còn áp lực nợ",
+            "Lợi suất đầu tư là kỳ vọng, còn lãi vay là chắc chắn",
+        ),
         score=expected,
     )
     if rate > expected:
-        chosen, reason = "pay_debt_first", (
-            f"Nợ đang chịu lãi {rate:.1f}%/năm, cao hơn mức sinh lời kỳ vọng "
-            f"{expected:.1f}%/năm. Trả bớt nợ cho lợi ích chắc chắn hơn đầu tư."
+        chosen, reason = (
+            "pay_debt_first",
+            (
+                f"Nợ đang chịu lãi {rate:.1f}%/năm, cao hơn mức sinh lời kỳ vọng "
+                f"{expected:.1f}%/năm. Trả bớt nợ cho lợi ích chắc chắn hơn đầu tư."
+            ),
         )
         options = (pay_first, invest_too)
     else:
-        chosen, reason = "invest_in_parallel", (
-            f"Lãi vay {rate:.1f}%/năm thấp hơn mức sinh lời kỳ vọng {expected:.1f}%/năm, "
-            "nên vừa trả nợ theo kỳ hạn vừa đầu tư là hợp lý."
+        chosen, reason = (
+            "invest_in_parallel",
+            (
+                f"Lãi vay {rate:.1f}%/năm thấp hơn mức sinh lời kỳ vọng {expected:.1f}%/năm, "
+                "nên vừa trả nợ theo kỳ hạn vừa đầu tư là hợp lý."
+            ),
         )
         options = (invest_too, pay_first)
 
-    return TradeOff("debt_vs_investing",
-                    "Nên dồn tiền trả nợ trước, hay vừa trả nợ vừa đầu tư?",
-                    options, chosen, reason)
+    return TradeOff(
+        "debt_vs_investing",
+        "Nên dồn tiền trả nợ trước, hay vừa trả nợ vừa đầu tư?",
+        options,
+        chosen,
+        reason,
+    )
 
 
-def _avalanche_versus_snowball(facts: Facts) -> Optional[TradeOff]:
+def _avalanche_versus_snowball(facts: Facts) -> TradeOff | None:
     if len(facts.debts) < 2:
         return None
 
@@ -206,18 +228,24 @@ def _avalanche_versus_snowball(facts: Facts) -> Optional[TradeOff]:
     spread = facts.highest_interest_rate - min(d.interest_rate for d in facts.debts)
 
     avalanche_opt = Option(
-        "avalanche", "Trả khoản lãi cao trước (avalanche)",
-        pros=(f"Tổng lãi phải trả {format_vnd(avalanche.total_interest)}, "
-              f"xong sau {avalanche.months} tháng",
-              "Tối ưu về mặt số học"),
+        "avalanche",
+        "Trả khoản lãi cao trước (avalanche)",
+        pros=(
+            f"Tổng lãi phải trả {format_vnd(avalanche.total_interest)}, "
+            f"xong sau {avalanche.months} tháng",
+            "Tối ưu về mặt số học",
+        ),
         cons=("Khoản nợ đầu tiên có thể lâu mới dứt điểm, dễ nản",),
         score=-avalanche.total_interest,
     )
     snowball_opt = Option(
-        "snowball", "Trả khoản nhỏ trước (snowball)",
-        pros=(f"Dứt điểm khoản đầu tiên sớm hơn, tạo động lực duy trì kế hoạch",),
-        cons=(f"Tổng lãi {format_vnd(snowball.total_interest)}, "
-              f"nhiều hơn avalanche {format_vnd(max(saved, 0))}",),
+        "snowball",
+        "Trả khoản nhỏ trước (snowball)",
+        pros=("Dứt điểm khoản đầu tiên sớm hơn, tạo động lực duy trì kế hoạch",),
+        cons=(
+            f"Tổng lãi {format_vnd(snowball.total_interest)}, "
+            f"nhiều hơn avalanche {format_vnd(max(saved, 0))}",
+        ),
         score=-snowball.total_interest,
     )
 
@@ -227,25 +255,31 @@ def _avalanche_versus_snowball(facts: Facts) -> Optional[TradeOff]:
         # close to matter" here would be false: they can differ hugely and still
         # produce identical schedules.
         chosen = "avalanche"
-        reason = ("Khoản lãi cao nhất cũng chính là khoản dư nợ nhỏ nhất, nên hai "
-                  "cách cho ra cùng một lịch trả và cùng một số tiền lãi.")
+        reason = (
+            "Khoản lãi cao nhất cũng chính là khoản dư nợ nhỏ nhất, nên hai "
+            "cách cho ra cùng một lịch trả và cùng một số tiền lãi."
+        )
         options = (avalanche_opt, snowball_opt)
     elif spread >= MEANINGFUL_RATE_SPREAD and saved > 0:
         chosen = "avalanche"
-        reason = (f"Chênh lệch lãi suất giữa các khoản là {spread:.1f} điểm phần trăm, "
-                  f"đủ lớn để avalanche tiết kiệm {format_vnd(saved)} tiền lãi.")
+        reason = (
+            f"Chênh lệch lãi suất giữa các khoản là {spread:.1f} điểm phần trăm, "
+            f"đủ lớn để avalanche tiết kiệm {format_vnd(saved)} tiền lãi."
+        )
         options = (avalanche_opt, snowball_opt)
     else:
         chosen = "snowball"
-        reason = (f"Chênh lệch lãi suất chỉ {spread:.1f} điểm phần trăm nên hai cách "
-                  f"gần như tương đương (chênh {format_vnd(abs(saved))}); chọn cách dễ "
-                  "duy trì hơn.")
+        reason = (
+            f"Chênh lệch lãi suất chỉ {spread:.1f} điểm phần trăm nên hai cách "
+            f"gần như tương đương (chênh {format_vnd(abs(saved))}); chọn cách dễ "
+            "duy trì hơn."
+        )
         options = (snowball_opt, avalanche_opt)
 
     return TradeOff("debt_method", "Trả khoản nợ nào trước?", options, chosen, reason)
 
 
-def _goal_recovery(facts: Facts, findings: list[rules.Finding]) -> Optional[TradeOff]:
+def _goal_recovery(facts: Facts, findings: list[rules.Finding]) -> TradeOff | None:
     finding = rules.by_code(findings).get("savings_goal_infeasible")
     if finding is None:
         return None
@@ -257,21 +291,29 @@ def _goal_recovery(facts: Facts, findings: list[rules.Finding]) -> Optional[Trad
     feasible_months = data.get("feasible_months") or 0
 
     extend = Option(
-        "extend_timeline", "Kéo dài thời hạn",
-        pros=((f"Không phải đổi thói quen chi tiêu; cần khoảng {feasible_months} tháng "
-               "thay vì thời hạn hiện tại",) if feasible_months else
-              ("Không phải đổi thói quen chi tiêu",)),
+        "extend_timeline",
+        "Kéo dài thời hạn",
+        pros=(
+            (
+                f"Không phải đổi thói quen chi tiêu; cần khoảng {feasible_months} tháng "
+                "thay vì thời hạn hiện tại",
+            )
+            if feasible_months
+            else ("Không phải đổi thói quen chi tiêu",)
+        ),
         cons=("Đạt mục tiêu muộn hơn dự định",),
         score=3.0 if feasible_months else 0.0,
     )
     cut = Option(
-        "cut_expenses", "Giảm chi tiêu",
+        "cut_expenses",
+        "Giảm chi tiêu",
         pros=(f"Giữ đúng thời hạn nếu cắt được {format_vnd(shortfall)}/tháng",),
         cons=("Đòi hỏi thay đổi thói quen và duy trì được lâu dài",),
         score=2.0,
     )
     earn = Option(
-        "increase_income", "Tăng thu nhập",
+        "increase_income",
+        "Tăng thu nhập",
         pros=("Giữ nguyên mức sống mà vẫn đạt mục tiêu",),
         cons=("Khó thực hiện ngay, kết quả không chắc chắn theo thời gian",),
         score=1.0,
@@ -280,25 +322,35 @@ def _goal_recovery(facts: Facts, findings: list[rules.Finding]) -> Optional[Trad
     cut_share = shortfall / facts.monthly_expense if facts.monthly_expense > 0 else 1.0
     if cut_share <= MAX_REASONABLE_EXPENSE_CUT:
         chosen = "cut_expenses"
-        reason = (f"Chỉ cần cắt {format_vnd(shortfall)}/tháng, tương đương "
-                  f"{cut_share * 100:.0f}% chi tiêu hiện tại — vẫn nằm trong mức "
-                  "điều chỉnh được mà giữ nguyên thời hạn.")
+        reason = (
+            f"Chỉ cần cắt {format_vnd(shortfall)}/tháng, tương đương "
+            f"{cut_share * 100:.0f}% chi tiêu hiện tại — vẫn nằm trong mức "
+            "điều chỉnh được mà giữ nguyên thời hạn."
+        )
         options = (cut, extend, earn)
     elif feasible_months:
         chosen = "extend_timeline"
-        reason = (f"Muốn giữ thời hạn thì phải cắt {cut_share * 100:.0f}% chi tiêu — "
-                  f"quá sâu để duy trì. Kéo dài lên khoảng {feasible_months} tháng là "
-                  "phương án thực tế hơn.")
+        reason = (
+            f"Muốn giữ thời hạn thì phải cắt {cut_share * 100:.0f}% chi tiêu — "
+            f"quá sâu để duy trì. Kéo dài lên khoảng {feasible_months} tháng là "
+            "phương án thực tế hơn."
+        )
         options = (extend, cut, earn)
     else:
         chosen = "increase_income"
-        reason = ("Dòng tiền hiện tại không đủ để tích lũy dù kéo dài thời hạn, nên "
-                  "tăng thu nhập là điều kiện cần trước khi bàn tới mục tiêu này.")
+        reason = (
+            "Dòng tiền hiện tại không đủ để tích lũy dù kéo dài thời hạn, nên "
+            "tăng thu nhập là điều kiện cần trước khi bàn tới mục tiêu này."
+        )
         options = (earn, cut, extend)
 
-    return TradeOff("goal_recovery",
-                    "Mục tiêu chưa khả thi — điều chỉnh theo hướng nào?",
-                    options, chosen, reason)
+    return TradeOff(
+        "goal_recovery",
+        "Mục tiêu chưa khả thi — điều chỉnh theo hướng nào?",
+        options,
+        chosen,
+        reason,
+    )
 
 
 def analyse(facts: Facts, findings: list[rules.Finding]) -> list[TradeOff]:

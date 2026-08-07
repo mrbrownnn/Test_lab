@@ -18,7 +18,6 @@ import asyncio
 import pytest
 from coach_core.runtime import DrainWindowTooShort, ShutdownGuard
 from coach_core.settings import CoreSettings
-
 from coach_platform.config import WorkerSettings
 
 
@@ -41,9 +40,7 @@ class TestConfigRefusesAnInvalidChain:
         # A sweep shorter than the deadline fails turns that are still running
         # correctly — the monitoring becoming the outage.
         with pytest.raises(ValueError, match="must be >"):
-            WorkerSettings(
-                turn_deadline_s=120, drain_timeout_s=150, stalled_turn_sweep_s=60
-            )
+            WorkerSettings(turn_deadline_s=120, drain_timeout_s=150, stalled_turn_sweep_s=60)
 
     def test_defaults_satisfy_the_whole_chain(self):
         cfg = WorkerSettings()
@@ -80,9 +77,12 @@ class TestDrainBehaviour:
             await asyncio.sleep(0.2)
             guard.leave()
 
-        asyncio.create_task(finish_shortly())
+        # Reference held: the loop keeps only a weak one, so an unreferenced
+        # task can be collected before it runs and the test would hang.
+        releaser = asyncio.create_task(finish_shortly())
         waited = await guard.wait_for_drain()
 
+        await releaser
         assert 0.15 <= waited < 1.0, "did not wait for the in-flight unit"
 
     async def test_gives_up_at_the_timeout(self):

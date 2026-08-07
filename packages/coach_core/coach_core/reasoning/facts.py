@@ -14,8 +14,9 @@ the user's data while "just having a look".
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any
 
 ANALYSIS_KEYS = ("budget", "savings", "debt")
 
@@ -34,7 +35,7 @@ class Debt:
     name: str
     amount: float
     interest_rate: float
-    min_payment: Optional[float] = None
+    min_payment: float | None = None
 
     @property
     def monthly_interest(self) -> float:
@@ -83,8 +84,7 @@ class Facts:
         """Sum of minimum payments. A debt with no stated minimum contributes its
         monthly interest, because that is the floor below which the balance grows."""
         return sum(
-            d.min_payment if d.min_payment is not None else d.monthly_interest
-            for d in self.debts
+            d.min_payment if d.min_payment is not None else d.monthly_interest for d in self.debts
         )
 
     @property
@@ -147,7 +147,7 @@ class Facts:
         }
 
 
-def _as_debt(raw: Any) -> Optional[Debt]:
+def _as_debt(raw: Any) -> Debt | None:
     """Coerce one stored debt dict into a Debt, or None if it is unusable."""
     if not isinstance(raw, dict):
         return None
@@ -164,8 +164,12 @@ def _as_debt(raw: Any) -> Optional[Debt]:
         minimum = float(minimum) if minimum is not None else None
     except (TypeError, ValueError):
         minimum = None
-    return Debt(name=str(raw.get("name") or "Khoản nợ"), amount=amount,
-                interest_rate=rate, min_payment=minimum)
+    return Debt(
+        name=str(raw.get("name") or "Khoản nợ"),
+        amount=amount,
+        interest_rate=rate,
+        min_payment=minimum,
+    )
 
 
 def collect(session: Mapping[str, Any]) -> Facts:

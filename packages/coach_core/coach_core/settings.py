@@ -28,9 +28,7 @@ class LLMConfigError(RuntimeError):
 class CoreSettings(BaseSettings):
     """Domain settings. Constructed once via :func:`settings`."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="", env_file=".env", extra="ignore", frozen=True
-    )
+    model_config = SettingsConfigDict(env_prefix="", env_file=".env", extra="ignore", frozen=True)
 
     # ── Provider ────────────────────────────────────────────────────────
     # Which provider serves traffic is an OPERATIONAL decision (price, quota,

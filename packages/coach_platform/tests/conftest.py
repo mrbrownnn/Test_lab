@@ -9,18 +9,15 @@ Postgres-specific — the partial unique index, ``ON CONFLICT`` — is marked
 from __future__ import annotations
 
 import uuid
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-
 from coach_platform.models import Base, Session, User
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 
 def pytest_configure(config):
-    config.addinivalue_line(
-        "markers", "postgres_only: needs a live Postgres, skipped on SQLite"
-    )
+    config.addinivalue_line("markers", "postgres_only: needs a live Postgres, skipped on SQLite")
 
 
 @pytest.fixture

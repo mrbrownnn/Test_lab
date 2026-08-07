@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 import jwt
@@ -45,7 +45,7 @@ class Principal:
 
     subject: str
     issuer: str
-    display_name: Optional[str] = None
+    display_name: str | None = None
     scopes: tuple[str, ...] = ()
     expires_at: int = 0
 
@@ -63,7 +63,7 @@ class TokenVerifier:
         audience: str,
         jwks_url: str,
         cache_ttl_s: int = 600,
-        http: Optional[httpx.Client] = None,
+        http: httpx.Client | None = None,
     ) -> None:
         self._issuer = issuer
         self._audience = audience

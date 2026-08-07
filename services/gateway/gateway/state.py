@@ -7,11 +7,11 @@ whole thing, and so it is obvious at a glance what this service depends on.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Protocol
+from typing import Protocol
 
+from coach_core.runtime import ShutdownGuard
 from coach_platform import EventBus, Limiter, Principal, StaticVerifier, TokenVerifier
 from coach_platform.config import AuthSettings, LimitSettings, ServiceSettings
-from coach_core.runtime import ShutdownGuard
 from coach_platform.queue import TurnQueue
 from redis.asyncio import Redis
 
@@ -31,17 +31,17 @@ class AppState:
     service: ServiceSettings
     # Set by the lifespan once signal handlers are armed. Readiness reads it;
     # None means the process is still starting and has nothing to drain yet.
-    shutdown_guard: Optional[ShutdownGuard] = None
+    shutdown_guard: ShutdownGuard | None = None
     # How many reverse proxies we actually operate in front of this service.
     # 0 means X-Forwarded-For is not trusted at all — the safe default, because
     # a wrong non-zero value here silently disables IP rate limiting.
     trusted_proxy_count: int = 0
 
 
-_state: Optional[AppState] = None
+_state: AppState | None = None
 
 
-def set_app_state(state: Optional[AppState]) -> None:
+def set_app_state(state: AppState | None) -> None:
     global _state
     _state = state
 

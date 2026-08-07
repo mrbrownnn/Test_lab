@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from typing import Optional
 
 import uvicorn
 from coach_core import obs
@@ -27,7 +26,8 @@ from coach_platform.config import (
     ServiceSettings,
     WorkerSettings,
 )
-from coach_platform.db import dispose_engine, init_engine, ping as db_ping, transaction
+from coach_platform.db import dispose_engine, init_engine, transaction
+from coach_platform.db import ping as db_ping
 from coach_platform.events import EventBus
 from coach_platform.limits import Limiter
 from coach_platform.queue import Delivery, build_queue
@@ -67,7 +67,7 @@ class Worker:
             estimated_tokens=float(self.limits.estimated_tokens_per_turn),
         )
         self._tasks: set[asyncio.Task] = set()
-        self._sweeper: Optional[asyncio.Task] = None
+        self._sweeper: asyncio.Task | None = None
 
     async def run(self) -> None:
         init_engine(DatabaseSettings())  # type: ignore[call-arg]
@@ -109,7 +109,7 @@ class Worker:
                 # message to redeliver would re-run a turn we know will fail the
                 # same way, at full price.
                 await _ack(delivery)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             obs.log(
                 "delivery_handler_crashed",
                 severity="ERROR",
@@ -137,7 +137,7 @@ class Worker:
                     )
                 if reclaimed:
                     obs.log("stalled_turns_reclaimed", severity="WARNING", count=reclaimed)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 obs.log("sweep_failed", severity="ERROR", error=obs.safe_error(exc))
 
     async def _shutdown(self) -> None:
@@ -180,7 +180,7 @@ async def _nack(delivery: Delivery) -> None:
         await result
 
 
-_worker: Optional[Worker] = None
+_worker: Worker | None = None
 
 
 async def healthz(_request: Request) -> JSONResponse:
@@ -203,9 +203,7 @@ async def readyz(_request: Request) -> JSONResponse:
     if _worker.guard.draining:
         return JSONResponse({"status": "draining"}, status_code=503)
     if not await db_ping():
-        return JSONResponse(
-            {"status": "not ready", "checks": {"database": False}}, status_code=503
-        )
+        return JSONResponse({"status": "not ready", "checks": {"database": False}}, status_code=503)
     return JSONResponse(
         {
             "status": "ready",

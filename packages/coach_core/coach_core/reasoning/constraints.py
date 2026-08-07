@@ -22,7 +22,7 @@ A repaired plan is still a plan. An impossible one is a lie with a nice layout.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from .facts import Facts
 from .planner import Allocation
@@ -59,7 +59,7 @@ class ConstraintReport:
     ok: bool = True
     violations: list[Violation] = field(default_factory=list)
     repaired: bool = False
-    allocation: Optional[Allocation] = None
+    allocation: Allocation | None = None
 
     @property
     def codes(self) -> list[str]:
@@ -67,11 +67,14 @@ class ConstraintReport:
 
     def as_log_fields(self) -> dict:
         """Codes only — the data carries the user's income."""
-        return {"constraints_ok": self.ok, "constraint_violations": self.codes,
-                "constraints_repaired": self.repaired}
+        return {
+            "constraints_ok": self.ok,
+            "constraint_violations": self.codes,
+            "constraints_repaired": self.repaired,
+        }
 
 
-def implied_allocation(facts: Facts) -> Optional[Allocation]:
+def implied_allocation(facts: Facts) -> Allocation | None:
     """The plan the user's own statements imply, before anyone checks it.
 
     Living costs as stated, minimum debt payments as owed, and the saving rate the
@@ -90,7 +93,7 @@ def implied_allocation(facts: Facts) -> Optional[Allocation]:
     )
 
 
-def check(allocation: Optional[Allocation], facts: Facts) -> ConstraintReport:
+def check(allocation: Allocation | None, facts: Facts) -> ConstraintReport:
     """Verify an allocation against the facts. Does not modify anything.
 
     Args:
@@ -106,43 +109,69 @@ def check(allocation: Optional[Allocation], facts: Facts) -> ConstraintReport:
 
     violations: list[Violation] = []
 
-    for name, value in (("living", allocation.living),
-                        ("debt_payment", allocation.debt_payment),
-                        ("emergency_fund", allocation.emergency_fund),
-                        ("saving", allocation.saving),
-                        ("investing", allocation.investing)):
+    for name, value in (
+        ("living", allocation.living),
+        ("debt_payment", allocation.debt_payment),
+        ("emergency_fund", allocation.emergency_fund),
+        ("saving", allocation.saving),
+        ("investing", allocation.investing),
+    ):
         if value < -EPSILON:
             violations.append(Violation("negative_line", {"line": name, "value": value}))
 
     total = allocation.total
     if total > facts.monthly_income + EPSILON:
-        violations.append(Violation("allocation_exceeds_income", {
-            "total": total, "income": facts.monthly_income,
-            "over": total - facts.monthly_income,
-        }))
+        violations.append(
+            Violation(
+                "allocation_exceeds_income",
+                {
+                    "total": total,
+                    "income": facts.monthly_income,
+                    "over": total - facts.monthly_income,
+                },
+            )
+        )
 
     if allocation.living + EPSILON < facts.monthly_expense:
-        violations.append(Violation("living_not_covered", {
-            "allocated": allocation.living, "needed": facts.monthly_expense,
-        }))
+        violations.append(
+            Violation(
+                "living_not_covered",
+                {
+                    "allocated": allocation.living,
+                    "needed": facts.monthly_expense,
+                },
+            )
+        )
 
     if facts.has_debts and allocation.debt_payment + EPSILON < facts.total_min_payment:
-        violations.append(Violation("minimum_payment_not_covered", {
-            "allocated": allocation.debt_payment, "needed": facts.total_min_payment,
-        }))
+        violations.append(
+            Violation(
+                "minimum_payment_not_covered",
+                {
+                    "allocated": allocation.debt_payment,
+                    "needed": facts.total_min_payment,
+                },
+            )
+        )
 
     # Investing while there is no cushion is the sequence that turns one bad month
     # into a sold-at-a-loss position plus new debt.
     if allocation.investing > EPSILON and allocation.emergency_fund <= EPSILON:
-        violations.append(Violation("investing_before_emergency_fund", {
-            "investing": allocation.investing,
-        }))
+        violations.append(
+            Violation(
+                "investing_before_emergency_fund",
+                {
+                    "investing": allocation.investing,
+                },
+            )
+        )
 
-    return ConstraintReport(ok=not violations, violations=violations,
-                            repaired=False, allocation=allocation)
+    return ConstraintReport(
+        ok=not violations, violations=violations, repaired=False, allocation=allocation
+    )
 
 
-def repair(allocation: Optional[Allocation], facts: Facts) -> ConstraintReport:
+def repair(allocation: Allocation | None, facts: Facts) -> ConstraintReport:
     """Check an allocation and, if it is impossible, cut it back until it is not.
 
     Money is removed in reverse priority order — investing first, then goal
@@ -173,10 +202,12 @@ def repair(allocation: Optional[Allocation], facts: Facts) -> ConstraintReport:
         # An allocation totalling more than the income would be a fourth number
         # contradicting the three above it.
         capped_living = min(living, budget)
-        fixed = Allocation(living=round(capped_living, 2),
-                           debt_payment=round(max(budget - capped_living, 0.0), 2))
-        return ConstraintReport(ok=False, violations=report.violations,
-                                repaired=True, allocation=fixed)
+        fixed = Allocation(
+            living=round(capped_living, 2), debt_payment=round(max(budget - capped_living, 0.0), 2)
+        )
+        return ConstraintReport(
+            ok=False, violations=report.violations, repaired=True, allocation=fixed
+        )
 
     emergency = min(allocation.emergency_fund, remaining)
     remaining -= emergency
@@ -189,14 +220,15 @@ def repair(allocation: Optional[Allocation], facts: Facts) -> ConstraintReport:
     # zero, and shovelling the whole surplus into a fund of unknown size would be
     # inventing advice out of missing data.
     from . import rules  # local import: rules imports facts, not constraints
-    if (investing > EPSILON and emergency <= EPSILON
-            and rules.emergency_fund_target(facts) > 0):
+
+    if investing > EPSILON and emergency <= EPSILON and rules.emergency_fund_target(facts) > 0:
         emergency, investing = investing, 0.0
 
     fixed = Allocation(
-        living=round(living, 2), debt_payment=round(debt_payment, 2),
-        emergency_fund=round(emergency, 2), saving=round(saving, 2),
+        living=round(living, 2),
+        debt_payment=round(debt_payment, 2),
+        emergency_fund=round(emergency, 2),
+        saving=round(saving, 2),
         investing=round(investing, 2),
     )
-    return ConstraintReport(ok=False, violations=report.violations,
-                            repaired=True, allocation=fixed)
+    return ConstraintReport(ok=False, violations=report.violations, repaired=True, allocation=fixed)

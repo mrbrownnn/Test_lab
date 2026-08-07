@@ -20,8 +20,9 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Optional
+from typing import Any
 
 from redis.asyncio import Redis
 
@@ -91,7 +92,7 @@ class EventBus:
 
     async def subscribe(
         self, turn_id: uuid.UUID, *, timeout_s: float = 1.0
-    ) -> AsyncIterator[Optional[LiveEvent]]:
+    ) -> AsyncIterator[LiveEvent | None]:
         """Yield live events for one turn.
 
         Yields None on each idle timeout. That tick is what lets the caller emit

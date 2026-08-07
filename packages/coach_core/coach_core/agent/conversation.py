@@ -34,7 +34,7 @@ clean, scan, fence. See ``render()`` below.
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any
 
 from coach_core import security as sec
 from coach_core.settings import settings
@@ -45,26 +45,95 @@ ANALYSIS_INTENTS = frozenset({"budget", "savings", "debt", "full"})
 # Follow-up phrases: the user is saying "keep going", not changing topic.
 # Matched against the WHOLE sentence, and only for short ones — "ok" is a
 # follow-up, while "ok vậy giờ tôi muốn xem kế hoạch trả nợ" is a new request.
-_FOLLOW_UP = frozenset({
-    "ok", "oke", "okie", "okay", "k", "uk", "um", "ừ", "ừm", "uh",
-    "vâng", "dạ", "đúng", "đúng rồi", "chuẩn", "được", "được rồi",
-    # Answering YES to a closed question from the bot ("Bạn có muốn tôi... không?").
-    # Without this group the bot asks, the user answers "có", and the bot falls
-    # back to small talk — precisely the annoying failure this layer exists to
-    # prevent.
-    "có", "có chứ", "có nhé", "có ạ", "ừ có", "vâng có", "dạ có",
-    "muốn", "muốn chứ", "đồng ý", "làm ơn", "cần", "cần chứ",
-    "tiếp", "tiếp đi", "tiếp tục", "tiếp nào", "nói tiếp", "nói tiếp đi",
-    "rồi sao", "rồi sao nữa", "sao nữa", "thế nào", "rồi thì sao",
-    "chi tiết", "chi tiết hơn", "cụ thể", "cụ thể hơn", "rõ hơn", "nói rõ hơn",
-    "giải thích", "giải thích thêm", "giải thích rõ hơn", "nói kỹ hơn",
-    "ví dụ", "cho ví dụ", "ví dụ đi", "cho tôi ví dụ",
-    "giúp tôi", "giúp tôi đi", "bạn giúp tôi đi", "giúp mình", "giúp mình đi",
-    "làm đi", "làm tiếp", "làm tiếp đi", "thêm", "thêm đi", "nữa", "còn gì nữa",
-    "còn cách khác không", "còn cách nào khác không", "còn cách khác",
-    "có cách khác không", "cách khác", "phương án khác",
-    "continue", "go on", "next", "more", "tell me more", "yes", "yeah", "sure",
-})
+_FOLLOW_UP = frozenset(
+    {
+        "ok",
+        "oke",
+        "okie",
+        "okay",
+        "k",
+        "uk",
+        "um",
+        "ừ",
+        "ừm",
+        "uh",
+        "vâng",
+        "dạ",
+        "đúng",
+        "đúng rồi",
+        "chuẩn",
+        "được",
+        "được rồi",
+        # Answering YES to a closed question from the bot ("Bạn có muốn tôi... không?").
+        # Without this group the bot asks, the user answers "có", and the bot falls
+        # back to small talk — precisely the annoying failure this layer exists to
+        # prevent.
+        "có",
+        "có chứ",
+        "có nhé",
+        "có ạ",
+        "ừ có",
+        "vâng có",
+        "dạ có",
+        "muốn",
+        "muốn chứ",
+        "đồng ý",
+        "làm ơn",
+        "cần",
+        "cần chứ",
+        "tiếp",
+        "tiếp đi",
+        "tiếp tục",
+        "tiếp nào",
+        "nói tiếp",
+        "nói tiếp đi",
+        "rồi sao",
+        "rồi sao nữa",
+        "sao nữa",
+        "thế nào",
+        "rồi thì sao",
+        "chi tiết",
+        "chi tiết hơn",
+        "cụ thể",
+        "cụ thể hơn",
+        "rõ hơn",
+        "nói rõ hơn",
+        "giải thích",
+        "giải thích thêm",
+        "giải thích rõ hơn",
+        "nói kỹ hơn",
+        "ví dụ",
+        "cho ví dụ",
+        "ví dụ đi",
+        "cho tôi ví dụ",
+        "giúp tôi",
+        "giúp tôi đi",
+        "bạn giúp tôi đi",
+        "giúp mình",
+        "giúp mình đi",
+        "làm đi",
+        "làm tiếp",
+        "làm tiếp đi",
+        "thêm",
+        "thêm đi",
+        "nữa",
+        "còn gì nữa",
+        "còn cách khác không",
+        "còn cách nào khác không",
+        "còn cách khác",
+        "có cách khác không",
+        "cách khác",
+        "phương án khác",
+        "continue",
+        "go on",
+        "next",
+        "more",
+        "tell me more",
+        "yes",
+        "yeah",
+        "sure",
+    }
+)
 
 # CLOSING phrases — not a request for more.
 #
@@ -75,12 +144,32 @@ _FOLLOW_UP = frozenset({
 # So they form a third group: do NOT reset the conversation, do NOT change the
 # intent (so if they do keep talking we stay on topic), but do NOT re-run the
 # analysts either.
-_ACKNOWLEDGEMENT = frozenset({
-    "cảm ơn", "cám ơn", "cảm ơn bạn", "cám ơn bạn", "cảm ơn nhé", "cám ơn nhé",
-    "cảm ơn nhiều", "cám ơn nhiều", "thanks", "thank you", "thank u", "tks", "ty",
-    "hay quá", "tuyệt", "tuyệt vời", "ok cảm ơn", "ok cám ơn", "được rồi cảm ơn",
-    "hiểu rồi", "rõ rồi", "biết rồi",
-})
+_ACKNOWLEDGEMENT = frozenset(
+    {
+        "cảm ơn",
+        "cám ơn",
+        "cảm ơn bạn",
+        "cám ơn bạn",
+        "cảm ơn nhé",
+        "cám ơn nhé",
+        "cảm ơn nhiều",
+        "cám ơn nhiều",
+        "thanks",
+        "thank you",
+        "thank u",
+        "tks",
+        "ty",
+        "hay quá",
+        "tuyệt",
+        "tuyệt vời",
+        "ok cảm ơn",
+        "ok cám ơn",
+        "được rồi cảm ơn",
+        "hiểu rồi",
+        "rõ rồi",
+        "biết rồi",
+    }
+)
 
 _PUNCTUATION = " \t.!?,;:…"
 
@@ -141,7 +230,7 @@ def is_acknowledgement(text: str) -> bool:
 # ─────────────────────────────────────────────────────────────────────────
 # Session lifecycle
 # ─────────────────────────────────────────────────────────────────────────
-def is_expired(session: dict, now: Optional[float] = None) -> bool:
+def is_expired(session: dict, now: float | None = None) -> bool:
     """Has the session been silent for too long?
 
     Args:
@@ -159,7 +248,7 @@ def is_expired(session: dict, now: Optional[float] = None) -> bool:
     return (now if now is not None else time.time()) - last > settings().session_idle_timeout_s
 
 
-def touch(session: dict, now: Optional[float] = None) -> None:
+def touch(session: dict, now: float | None = None) -> None:
     """Mark the session as just having had activity."""
     session["last_seen"] = now if now is not None else time.time()
 
@@ -189,7 +278,7 @@ def remember(session: dict, role: str, content: str) -> None:
         del history[: len(history) - cap]
 
 
-def recent(session: dict, limit: Optional[int] = None) -> list[dict[str, Any]]:
+def recent(session: dict, limit: int | None = None) -> list[dict[str, Any]]:
     """Return the most recent turns.
 
     Args:
@@ -243,7 +332,7 @@ def remember_intent(session: dict, action: str) -> None:
         session["intent"] = action
 
 
-def current_intent(session: dict) -> Optional[str]:
+def current_intent(session: dict) -> str | None:
     """The most recent analysis intent, or None if there is none."""
     intent = session.get("intent")
     return intent if intent in ANALYSIS_INTENTS else None

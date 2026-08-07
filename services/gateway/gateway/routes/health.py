@@ -76,9 +76,7 @@ async def readyz() -> JSONResponse | dict:
         "database": await db_ping(),
     }
     if not all(checks.values()):
-        return JSONResponse(
-            status_code=503, content={"status": "not ready", "checks": checks}
-        )
+        return JSONResponse(status_code=503, content={"status": "not ready", "checks": checks})
 
     return {
         "status": "ready",

@@ -35,7 +35,8 @@ from __future__ import annotations
 import asyncio
 import signal
 import time
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 from coach_core import obs
 
@@ -103,7 +104,7 @@ class ShutdownGuard:
 
     # ── Signals ──────────────────────────────────────────────────────────
 
-    def start_draining(self, signum: Optional[int] = None, frame: Any = None) -> None:
+    def start_draining(self, signum: int | None = None, frame: Any = None) -> None:
         """Signal handler: raise the drain flag, then hand back to uvicorn.
 
         Args:
@@ -149,7 +150,7 @@ class ShutdownGuard:
 
     # ── Drain ────────────────────────────────────────────────────────────
 
-    async def wait_for_drain(self, timeout_s: Optional[float] = None) -> float:
+    async def wait_for_drain(self, timeout_s: float | None = None) -> float:
         """Wait for in-flight work to finish, bounded by the drain timeout.
 
         Args:
@@ -168,7 +169,7 @@ class ShutdownGuard:
         started = time.monotonic()
         try:
             await asyncio.wait_for(self._idle.wait(), timeout=budget)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             obs.log(
                 "drain_timeout",
                 severity="WARNING",

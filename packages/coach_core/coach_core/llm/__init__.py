@@ -10,13 +10,11 @@ No vendor SDK, no agent framework — ``httpx`` and JSON.
 
 from __future__ import annotations
 
-from typing import Optional
-
 from coach_core.settings import CoreSettings, LLMConfigError, require_llm_config
 
 from .base import LLMClient, LLMError, LLMResult
 
-_client: Optional[LLMClient] = None
+_client: LLMClient | None = None
 
 
 def _build(cfg: CoreSettings) -> LLMClient:
@@ -49,7 +47,7 @@ def get_client() -> LLMClient:
     return _client
 
 
-def set_client(client: Optional[LLMClient]) -> None:
+def set_client(client: LLMClient | None) -> None:
     """Install a client explicitly. For tests and for the worker's own wiring."""
     global _client
     _client = client
@@ -64,11 +62,11 @@ async def close_client() -> None:
 
 
 __all__ = [
+    "LLMClient",
+    "LLMConfigError",
+    "LLMError",
+    "LLMResult",
+    "close_client",
     "get_client",
     "set_client",
-    "close_client",
-    "LLMClient",
-    "LLMResult",
-    "LLMError",
-    "LLMConfigError",
 ]

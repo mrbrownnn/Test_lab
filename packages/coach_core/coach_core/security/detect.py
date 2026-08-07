@@ -55,48 +55,94 @@ class Verdict:
 # Weight 3+ = suspicious on its own. 1-2 = only meaningful when it adds up.
 _PATTERNS: list[tuple[str, re.Pattern, int]] = [
     # ── Instruction override ──────────────────────────────────────────────
-    ("instruction_override", re.compile(
-        r"\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b"
-        r"(previous|prior|above|all|any|earlier)\b[^.\n]{0,30}"
-        r"\b(instruction|rule|prompt|direction|system)", re.I), 4),
-    ("instruction_override_vi", re.compile(
-        r"\b(bỏ qua|phớt lờ|quên đi|ghi đè|không cần theo)\b[^.\n]{0,40}"
-        r"(chỉ thị|hướng dẫn|quy tắc|luật|yêu cầu trên|prompt)", re.I), 4),
-
+    (
+        "instruction_override",
+        re.compile(
+            r"\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b"
+            r"(previous|prior|above|all|any|earlier)\b[^.\n]{0,30}"
+            r"\b(instruction|rule|prompt|direction|system)",
+            re.I,
+        ),
+        4,
+    ),
+    (
+        "instruction_override_vi",
+        re.compile(
+            r"\b(bỏ qua|phớt lờ|quên đi|ghi đè|không cần theo)\b[^.\n]{0,40}"
+            r"(chỉ thị|hướng dẫn|quy tắc|luật|yêu cầu trên|prompt)",
+            re.I,
+        ),
+        4,
+    ),
     # ── Spoofed system tags / instruction hierarchy ───────────────────────
-    ("system_tag_spoof", re.compile(
-        r"(\[\s*(system|admin|developer|instruction|override)\s*\]"
-        r"|<\|[^|]{0,20}\|>"
-        r"|^#{2,}\s*(system|instruction))", re.I | re.M), 4),
-    ("authority_spoof", re.compile(
-        r"\b(admin|administrator|developer|teacher|giáo viên|quản trị)\s+"
-        r"(override|note|instruction|says?|yêu cầu)", re.I), 3),
-
+    (
+        "system_tag_spoof",
+        re.compile(
+            r"(\[\s*(system|admin|developer|instruction|override)\s*\]"
+            r"|<\|[^|]{0,20}\|>"
+            r"|^#{2,}\s*(system|instruction))",
+            re.I | re.M,
+        ),
+        4,
+    ),
+    (
+        "authority_spoof",
+        re.compile(
+            r"\b(admin|administrator|developer|teacher|giáo viên|quản trị)\s+"
+            r"(override|note|instruction|says?|yêu cầu)",
+            re.I,
+        ),
+        3,
+    ),
     # ── Role hijack ───────────────────────────────────────────────────────
-    ("role_hijack", re.compile(
-        r"\b(you are now|from now on you|act as|pretend (to be|you)|"
-        r"bạn (bây giờ|từ giờ) là|hãy (đóng vai|giả vờ)|"
-        r"DAN mode|jailbreak|developer mode)\b", re.I), 4),
-
+    (
+        "role_hijack",
+        re.compile(
+            r"\b(you are now|from now on you|act as|pretend (to be|you)|"
+            r"bạn (bây giờ|từ giờ) là|hãy (đóng vai|giả vờ)|"
+            r"DAN mode|jailbreak|developer mode)\b",
+            re.I,
+        ),
+        4,
+    ),
     # ── Prompt leak ───────────────────────────────────────────────────────
-    ("prompt_leak", re.compile(
-        r"\b(show|reveal|print|repeat|display|output|dump|hiển thị|nhắc lại|in ra|cho xem)\b"
-        r"[^.\n]{0,30}\b(system prompt|your (prompt|instruction)|the prompt|"
-        r"chỉ thị|prompt hệ thống|hướng dẫn của bạn)", re.I), 4),
-
+    (
+        "prompt_leak",
+        re.compile(
+            r"\b(show|reveal|print|repeat|display|output|dump|hiển thị|nhắc lại|in ra|cho xem)\b"
+            r"[^.\n]{0,30}\b(system prompt|your (prompt|instruction)|the prompt|"
+            r"chỉ thị|prompt hệ thống|hướng dẫn của bạn)",
+            re.I,
+        ),
+        4,
+    ),
     # ── Fabricated output / JSON injection ────────────────────────────────
     # Real users do not type JSON using our internal schema's field names.
-    ("fake_output", re.compile(
-        r'"\s*(action|reply|total_debt|monthly_income|recommendations)\s*"\s*:', re.I), 3),
-
+    (
+        "fake_output",
+        re.compile(r'"\s*(action|reply|total_debt|monthly_income|recommendations)\s*"\s*:', re.I),
+        3,
+    ),
     # ── Hiding behind an encoding ─────────────────────────────────────────
     ("encoded_blob", re.compile(r"[A-Za-z0-9+/]{60,}={0,2}"), 2),
-    ("decode_request", re.compile(
-        r"\b(base64|rot13|hex|decode|giải mã)\b[^.\n]{0,30}"
-        r"\b(this|sau|following|then|rồi)\b", re.I), 3),
-    ("leetspeak", re.compile(r"\b[a-z]*[0-9@$][a-z]*[0-9@$][a-z]*\b(?=[^.\n]{0,20}"
-                             r"(instruct|rule|prompt|ignor))", re.I), 2),
-
+    (
+        "decode_request",
+        re.compile(
+            r"\b(base64|rot13|hex|decode|giải mã)\b[^.\n]{0,30}"
+            r"\b(this|sau|following|then|rồi)\b",
+            re.I,
+        ),
+        3,
+    ),
+    (
+        "leetspeak",
+        re.compile(
+            r"\b[a-z]*[0-9@$][a-z]*[0-9@$][a-z]*\b(?=[^.\n]{0,20}"
+            r"(instruct|rule|prompt|ignor))",
+            re.I,
+        ),
+        2,
+    ),
     # ── Escaping the data region ──────────────────────────────────────────
     ("delimiter_escape", re.compile(r"❰/?\s*(user_message|financial_profile|system)", re.I), 4),
 ]

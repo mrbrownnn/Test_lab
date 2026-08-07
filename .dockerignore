@@ -1,14 +1,21 @@
-# BLOCK 2 — file này quyết định thứ KHÔNG được copy vào image.
-#
-# Bỏ sót .env  = GOOGLE_API_KEY nằm vĩnh viễn trong một layer của image.
-# Bỏ sót .git  = image phình thêm hàng chục MB lịch sử commit.
-#
-# Bổ sung đủ các mục còn thiếu — xem tests/test_block2_docker.py để biết yêu cầu.
-# Cẩn thận đừng ignore nhầm thứ image CẦN:
-#     ai_finance_coach/ (kể cả ai_finance_coach/web/index.html), requirements.txt
-#
-# Bẫy hay gặp: thêm dòng `*.html` hoặc `web/` cho "gọn" → image build thành công,
-# container chạy, /healthz xanh, nhưng mở trang chủ ra là 404. Test bắt được.
+# Keep secrets and local state out of the build context entirely — a file that
+# never enters the context cannot be baked into a layer by accident.
+.env
+.env.*
+*.pem
+*.key
 
 .git
-.gitignore
+.github
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+docs
+infra
+migrations
+*.md

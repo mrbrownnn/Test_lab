@@ -12,8 +12,8 @@ while the worker drains slowly and scales on queue depth.
 from __future__ import annotations
 
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 import uvicorn
 from coach_core import obs

@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Optional
 
 from coach_core.agent.money import format_vnd
 
@@ -47,7 +46,7 @@ _AMOUNT = re.compile(r"\d[\d.]*đ")
 _CLAUSE_SPLIT = re.compile(r"[,;:.()–—]|\s-\s")
 
 
-def _nearest_distance(haystack: str, position: int, label: str) -> Optional[int]:
+def _nearest_distance(haystack: str, position: int, label: str) -> int | None:
     """Character distance from ``position`` to the closest mention of ``label``.
 
     None when the label does not appear at all.
@@ -55,7 +54,7 @@ def _nearest_distance(haystack: str, position: int, label: str) -> Optional[int]
     words = [w for w in label.split() if len(w) > 2]
     if not words:
         return None
-    best: Optional[int] = None
+    best: int | None = None
     for word in words:
         start = 0
         while (hit := haystack.find(word, start)) != -1:
@@ -64,6 +63,7 @@ def _nearest_distance(haystack: str, position: int, label: str) -> Optional[int]
                 best = distance
             start = hit + 1
     return best
+
 
 # Recommendation verbs and their negated forms. A rewrite containing both the
 # affirmative we wrote and a negation we did not is the one failure mode where
@@ -77,9 +77,7 @@ _NEGATION_PAIRS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _pair_survives(
-    haystack: str, label: str, amount: str, competing: list[str]
-) -> bool:
+def _pair_survives(haystack: str, label: str, amount: str, competing: list[str]) -> bool:
     """Is ``amount`` still closer to ``label`` than to any other label?
 
     RELATIVE proximity, not a fixed window. A fixed window fails exactly where it
@@ -109,16 +107,14 @@ def _pair_survives(
     if not positions:
         return False
 
-    others = [
-        other for other in competing
-        if other != label and not _overlaps(other, label)
-    ]
+    others = [other for other in competing if other != label and not _overlaps(other, label)]
     for position in positions:
         own = _nearest_distance(haystack, position, label)
         if own is None:
             return True
         rivals = [
-            distance for other in others
+            distance
+            for other in others
             if (distance := _nearest_distance(haystack, position, other)) is not None
         ]
         if not rivals or own <= min(rivals):
@@ -168,7 +164,7 @@ class AdvisoryReport:
     problems: list[str] = field(default_factory=list)
     stages: list[Stage] = field(default_factory=list)
     stage_notes: dict[str, str] = field(default_factory=dict)
-    allocation: Optional[Allocation] = None
+    allocation: Allocation | None = None
     assumptions: list[str] = field(default_factory=list)
     risks: list[str] = field(default_factory=list)
     next_actions: list[str] = field(default_factory=list)
@@ -179,8 +175,9 @@ class AdvisoryReport:
     @property
     def is_empty(self) -> bool:
         """Nothing worth sending: no state, no problems, no plan."""
-        return not (self.assessment or self.problems or self.stages
-                    or self.next_actions or self.allocation)
+        return not (
+            self.assessment or self.problems or self.stages or self.next_actions or self.allocation
+        )
 
     def key_amounts(self) -> list[str]:
         """Every money figure appearing in the report, in order of appearance."""
@@ -205,8 +202,12 @@ class AdvisoryReport:
             allocation rows, and the leading clause of the line otherwise.
         """
         pairs: list[tuple[str, str]] = []
-        for line in [*self.assessment, *self.problems, *self.next_actions,
-                     *self.stage_notes.values()]:
+        for line in [
+            *self.assessment,
+            *self.problems,
+            *self.next_actions,
+            *self.stage_notes.values(),
+        ]:
             for amount in _AMOUNT.findall(line):
                 pairs.append((_label_for(line, amount), amount))
         if self.allocation:
@@ -269,14 +270,16 @@ class AdvisoryReport:
             "danh_gia_hien_trang": self.assessment,
             "van_de_chinh": self.problems,
             "ke_hoach_theo_giai_doan": [
-                {"stage": s.order, "title": s.title,
-                 "chi_tiet": self.stage_notes.get(s.code, "")}
+                {"stage": s.order, "title": s.title, "chi_tiet": self.stage_notes.get(s.code, "")}
                 for s in self.stages
             ],
             "phan_bo_dong_tien": (
-                [{"muc": label, "so_tien": format_vnd(value)}
-                 for _, label, value in self.allocation.items()]
-                if self.allocation else []
+                [
+                    {"muc": label, "so_tien": format_vnd(value)}
+                    for _, label, value in self.allocation.items()
+                ]
+                if self.allocation
+                else []
             ),
             "gia_dinh": self.assumptions,
             "rui_ro": self.risks,
@@ -307,8 +310,9 @@ class AdvisoryReport:
             blocks.append("### Kế hoạch theo giai đoạn\n" + "\n".join(lines))
 
         if self.allocation:
-            rows = [f"• {label}: {format_vnd(value)}"
-                    for _, label, value in self.allocation.items()]
+            rows = [
+                f"• {label}: {format_vnd(value)}" for _, label, value in self.allocation.items()
+            ]
             rows.append(f"• Tổng: {format_vnd(self.allocation.total)}")
             blocks.append("### Phân bổ dòng tiền hàng tháng\n" + "\n".join(rows))
 
@@ -336,14 +340,20 @@ def _section(title: str, lines: list[str]) -> str:
 def _assessment(facts: Facts) -> list[str]:
     out: list[str] = []
     if facts.has_income:
-        out.append(f"Thu nhập {format_vnd(facts.monthly_income)}/tháng"
-                   + (f", {facts.dependants} người phụ thuộc" if facts.dependants else ""))
+        out.append(
+            f"Thu nhập {format_vnd(facts.monthly_income)}/tháng"
+            + (f", {facts.dependants} người phụ thuộc" if facts.dependants else "")
+        )
     if facts.has_expenses:
-        out.append(f"Chi tiêu {format_vnd(facts.monthly_expense)}/tháng, "
-                   f"còn dư {format_vnd(facts.disposable_income)}/tháng")
+        out.append(
+            f"Chi tiêu {format_vnd(facts.monthly_expense)}/tháng, "
+            f"còn dư {format_vnd(facts.disposable_income)}/tháng"
+        )
     if facts.has_debts:
-        out.append(f"Tổng nợ {format_vnd(facts.total_debt)} qua {len(facts.debts)} khoản, "
-                   f"trả tối thiểu {format_vnd(facts.total_min_payment)}/tháng")
+        out.append(
+            f"Tổng nợ {format_vnd(facts.total_debt)} qua {len(facts.debts)} khoản, "
+            f"trả tối thiểu {format_vnd(facts.total_min_payment)}/tháng"
+        )
     if facts.has_goal:
         deadline = f" trong {facts.goal_months} tháng" if facts.goal_months else ""
         out.append(f"Mục tiêu tiết kiệm {format_vnd(facts.savings_goal)}{deadline}")
@@ -358,8 +368,10 @@ def _assumptions(facts: Facts, findings: list[rules.Finding]) -> list[str]:
     ]
     if facts.has_expenses:
         months = rules.emergency_fund_months(facts)
-        out.append(f"Quỹ khẩn cấp mục tiêu: {months} tháng chi phí, và giả định "
-                   "hiện chưa có khoản dự phòng nào")
+        out.append(
+            f"Quỹ khẩn cấp mục tiêu: {months} tháng chi phí, và giả định "
+            "hiện chưa có khoản dự phòng nào"
+        )
     if facts.has_debts:
         out.append("Lãi suất các khoản nợ giữ nguyên trong suốt thời gian trả")
     return out
@@ -370,8 +382,10 @@ def _risks(facts: Facts, findings: list[rules.Finding]) -> list[str]:
     if rules.has(findings, "cash_flow_negative"):
         out.append("Dòng tiền đang âm: bất kỳ chi phí phát sinh nào cũng phải vay thêm")
     if rules.has(findings, "obligations_exceed_income"):
-        out.append("Sinh hoạt cộng trả nợ tối thiểu đã vượt thu nhập: nếu không "
-                   "đàm phán lại được kỳ hạn, dư nợ sẽ tiếp tục tăng")
+        out.append(
+            "Sinh hoạt cộng trả nợ tối thiểu đã vượt thu nhập: nếu không "
+            "đàm phán lại được kỳ hạn, dư nợ sẽ tiếp tục tăng"
+        )
     if rules.has(findings, "debt_service_ratio_high"):
         out.append("Tỉ lệ trả nợ trên thu nhập cao: mất thu nhập một tháng là lỡ hạn trả nợ")
     if facts.has_debts:
@@ -382,8 +396,7 @@ def _risks(facts: Facts, findings: list[rules.Finding]) -> list[str]:
     return out
 
 
-def _next_actions(insights: list[Insight], trade_offs: list[TradeOff],
-                  plan: Plan) -> list[str]:
+def _next_actions(insights: list[Insight], trade_offs: list[TradeOff], plan: Plan) -> list[str]:
     """One ordered to-do list: what the reasoning concluded, most urgent first."""
     actions: list[str] = [i.action for i in insights if i.action]
     for trade in trade_offs:
@@ -392,6 +405,7 @@ def _next_actions(insights: list[Insight], trade_offs: list[TradeOff],
             actions.append(f"{chosen.title} — {trade.reason}")
     if plan.missing_optional:
         from coach_core.agent.slots import slot_label
+
         names = ", ".join(slot_label(s) for s in plan.missing_optional[:2])
         actions.append(f"Bổ sung {names} để kế hoạch chính xác hơn")
     return list(dict.fromkeys(actions))
@@ -404,7 +418,7 @@ def build(
     trade_offs: list[TradeOff],
     plan: Plan,
     constraints: ConstraintReport,
-    stage_notes: Optional[dict[str, str]] = None,
+    stage_notes: dict[str, str] | None = None,
 ) -> AdvisoryReport:
     """Assemble the 7 sections from everything the reasoning layers produced.
 
@@ -430,9 +444,10 @@ def build(
     if any(s.code == "recommend" for s in plan.stages):
         # The closing stage has no analyst behind it — point at section 7 rather
         # than printing a bare heading with nothing underneath.
-        notes.setdefault("recommend",
-                         "Thực hiện theo thứ tự ở phần khuyến nghị bên dưới, "
-                         "rà lại hồ sơ sau mỗi 3 tháng.")
+        notes.setdefault(
+            "recommend",
+            "Thực hiện theo thứ tự ở phần khuyến nghị bên dưới, rà lại hồ sơ sau mỗi 3 tháng.",
+        )
 
     return AdvisoryReport(
         assessment=_assessment(facts),

@@ -14,12 +14,12 @@ The service's entire "memory" lives here.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .categories import normalize_category
 from .money import format_vnd
 
-DEFAULT_PROFILE: Dict[str, Any] = {
+DEFAULT_PROFILE: dict[str, Any] = {
     "monthly_income": 0,
     "dependants": 0,
     "expenses": {},
@@ -32,23 +32,23 @@ DEFAULT_PROFILE: Dict[str, Any] = {
 }
 
 # session_id → {"profile": {...}, "budget": {...}, "savings": {...}, "debt": {...}}
-SESSIONS: Dict[str, Dict[str, Any]] = {}
+SESSIONS: dict[str, dict[str, Any]] = {}
 
 
-def _new_session() -> Dict[str, Any]:
+def _new_session() -> dict[str, Any]:
     """Build a blank session.
 
     ``dict(...)`` rather than assigning ``DEFAULT_PROFILE`` directly: assigning it
     directly means every session shares ONE dict, and user A sees user B's debts.
     """
-    session: Dict[str, Any] = {
+    session: dict[str, Any] = {
         "profile": dict(DEFAULT_PROFILE),
         "budget": None,
         "savings": None,
         "debt": None,
         # ── multi-turn conversation ──
-        "history": [],      # [{"role": "user"|"assistant", "content": str}]
-        "intent": None,     # most recent ANALYSIS intent, see agent/conversation.py
+        "history": [],  # [{"role": "user"|"assistant", "content": str}]
+        "intent": None,  # most recent ANALYSIS intent, see agent/conversation.py
         "last_seen": None,  # last activity timestamp, for expiry
     }
     session["profile"]["expenses"] = {}
@@ -56,7 +56,7 @@ def _new_session() -> Dict[str, Any]:
     return session
 
 
-def get_session(session_id: str, now: Optional[float] = None) -> Dict[str, Any]:
+def get_session(session_id: str, now: float | None = None) -> dict[str, Any]:
     """Fetch a session by id, creating a new one if missing or expired.
 
     Args:
@@ -88,16 +88,16 @@ def get_session(session_id: str, now: Optional[float] = None) -> Dict[str, Any]:
 
 
 def update_profile(
-    profile: Dict[str, Any],
+    profile: dict[str, Any],
     *,
-    monthly_income: Optional[float] = None,
-    dependants: Optional[int] = None,
-    savings_goal: Optional[float] = None,
-    goal_months: Optional[int] = None,
-    expenses: Optional[Dict[str, float]] = None,
-    add_debts: Optional[List[dict]] = None,
-    remove_debts: Optional[List[str]] = None,
-) -> List[str]:
+    monthly_income: float | None = None,
+    dependants: int | None = None,
+    savings_goal: float | None = None,
+    goal_months: int | None = None,
+    expenses: dict[str, float] | None = None,
+    add_debts: list[dict] | None = None,
+    remove_debts: list[str] | None = None,
+) -> list[str]:
     """Patch the financial profile in place and describe what changed.
 
     The three semantics below are deliberate, because the model calls this
@@ -126,7 +126,7 @@ def update_profile(
         These strings contain VALUES, so they may only be returned to the user
         themselves and must never reach the logs — see ``orchestrator.run_turn``.
     """
-    changes: List[str] = []
+    changes: list[str] = []
 
     if monthly_income is not None:
         profile["monthly_income"] = float(monthly_income)
@@ -146,7 +146,7 @@ def update_profile(
 
     if expenses:
         merged = dict(profile.get("expenses") or {})
-        normalized: Dict[str, float] = {}
+        normalized: dict[str, float] = {}
         for key, value in expenses.items():
             canonical = normalize_category(key)
             normalized[canonical] = normalized.get(canonical, 0.0) + float(value or 0)
@@ -174,7 +174,8 @@ def update_profile(
         targets = {n.strip().lower() for n in remove_debts if n}
         before = len(profile.get("debts") or [])
         profile["debts"] = [
-            d for d in (profile.get("debts") or [])
+            d
+            for d in (profile.get("debts") or [])
             if str(d.get("name", "")).strip().lower() not in targets
         ]
         removed = before - len(profile["debts"])

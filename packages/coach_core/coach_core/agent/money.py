@@ -28,7 +28,6 @@ integer dong or ``Decimal``.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 # Vietnamese magnitude words. Order inside the regex matters: "nghìn tỷ" has to
 # be tried before "tỷ", otherwise "tỷ" matches first and we lose the larger
@@ -71,7 +70,7 @@ def _to_number(raw: str) -> float:
     return float(raw)
 
 
-def parse_money(text: str) -> Optional[float]:
+def parse_money(text: str) -> float | None:
     """Extract the first amount in a sentence, converted to dong.
 
     Args:
@@ -116,7 +115,7 @@ def parse_all_money(text: str) -> list[float]:
     ]
 
 
-def infer_scale(value: Optional[float], source_text: str) -> Optional[float]:
+def infer_scale(value: float | None, source_text: str) -> float | None:
     """Correct a model-extracted value when its magnitude disagrees with the sentence.
 
     Args:
@@ -134,7 +133,7 @@ def infer_scale(value: Optional[float], source_text: str) -> Optional[float]:
         model about rounding.
 
     Examples:
-        >>> infer_scale(10, "lương 10 triệu")          # model forgot the magnitude
+        >>> infer_scale(10, "lương 10 triệu")  # model forgot the magnitude
         10000000.0
         >>> infer_scale(10_000_000, "lương 10 triệu")  # model already correct
         10000000.0

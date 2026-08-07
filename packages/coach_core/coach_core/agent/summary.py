@@ -24,7 +24,7 @@ than with yet another model call.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from .money import format_vnd
 
@@ -37,7 +37,7 @@ def _min_debt_payment(profile: dict) -> float:
     39 months while the next says 67.
     """
     total = 0.0
-    for debt in (profile.get("debts") or []):
+    for debt in profile.get("debts") or []:
         if not isinstance(debt, dict):
             continue
         try:
@@ -45,14 +45,17 @@ def _min_debt_payment(profile: dict) -> float:
             if minimum is not None:
                 total += float(minimum)
             else:
-                total += float(debt.get("amount") or 0) * \
-                         (float(debt.get("interest_rate") or 0) / 100.0) / 12.0
+                total += (
+                    float(debt.get("amount") or 0)
+                    * (float(debt.get("interest_rate") or 0) / 100.0)
+                    / 12.0
+                )
         except (TypeError, ValueError):
             continue
     return total
 
 
-def _months_to_goal(profile: dict) -> Optional[int]:
+def _months_to_goal(profile: dict) -> int | None:
     """How many months until the savings goal is reached, computed from the profile.
 
     Args:
@@ -98,9 +101,11 @@ def summarize_savings(data: dict[str, Any], profile: dict) -> str:
         goal = format_vnd(float(profile["savings_goal"]))
         # Same subtraction as _months_to_goal, debt minimums included — the rate
         # and the timeline printed on one line have to come from one number.
-        surplus = (float(profile.get("monthly_income") or 0)
-                   - sum(float(v or 0) for v in (profile.get("expenses") or {}).values())
-                   - _min_debt_payment(profile))
+        surplus = (
+            float(profile.get("monthly_income") or 0)
+            - sum(float(v or 0) for v in (profile.get("expenses") or {}).values())
+            - _min_debt_payment(profile)
+        )
         parts.append(
             _bullet(f"Để đạt {goal}", f"dành {format_vnd(surplus)}/tháng → khoảng {months} tháng")
         )
@@ -171,7 +176,7 @@ _SUMMARIZERS = {
 }
 
 
-def summarize(kind: str, data: Optional[dict], profile: dict) -> str:
+def summarize(kind: str, data: dict | None, profile: dict) -> str:
     """Build the answer for any analyst.
 
     Args:

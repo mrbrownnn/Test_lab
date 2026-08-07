@@ -21,7 +21,6 @@ tokens, no wobble, and testable offline.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from . import slots
 
@@ -67,7 +66,7 @@ PASSED = ReflectionResult(True)
 
 def check(
     *,
-    intent: Optional[str],
+    intent: str | None,
     steps: list[dict],
     profile: dict,
     reply: str,
@@ -99,10 +98,14 @@ def check(
     #     most annoying failure mode, and it does not depend on whether the model
     #     managed to extract anything: we look for the amount in the raw sentence
     #     ourselves.
-    if (money_in_message and not (already_run & _ANALYSIS_TOOLS)
-            and "update_profile" not in already_run):
+    if (
+        money_in_message
+        and not (already_run & _ANALYSIS_TOOLS)
+        and "update_profile" not in already_run
+    ):
         return ReflectionResult(
-            False, "repeated_user_input",
+            False,
+            "repeated_user_input",
             "Người dùng vừa đưa số liệu tài chính. Trích xuất chúng vào hồ sơ "
             "rồi chạy tool, đừng hỏi họ xác nhận lại thứ vừa nói.",
         )
@@ -113,7 +116,8 @@ def check(
     #    nothing.
     if unlocked_workflow and not (already_run & _ANALYSIS_TOOLS):
         return ReflectionResult(
-            False, "enough_data_not_used",
+            False,
+            "enough_data_not_used",
             f"Dữ kiện vừa nhận đã đủ chạy {unlocked_workflow}. Chạy đi rồi hãy hỏi thêm.",
         )
 
@@ -123,7 +127,8 @@ def check(
     if asking_user:
         if intent and not slots.missing_slots(intent, profile):
             return ReflectionResult(
-                False, "asked_known_info",
+                False,
+                "asked_known_info",
                 f"Hồ sơ đã đủ dữ liệu cho {intent}. Chạy tool {intent}, đừng hỏi thêm.",
             )
         return PASSED
@@ -134,21 +139,24 @@ def check(
         missing = required - already_run
         if missing:
             return ReflectionResult(
-                False, "workflow_incomplete",
+                False,
+                "workflow_incomplete",
                 f"Đủ dữ liệu nhưng chưa chạy: {', '.join(sorted(missing))}.",
             )
 
     # 3. The answer is only an acknowledgement, carrying no result.
     if not has_summary and _ACKNOWLEDGEMENT_ONLY.search(reply or ""):
         return ReflectionResult(
-            False, "acknowledgement_only",
+            False,
+            "acknowledgement_only",
             "Câu trả lời mới chỉ xác nhận đã ghi nhận. Người dùng cần KẾT QUẢ.",
         )
 
     # 4. Promised without doing.
     if not has_summary and _EMPTY_PROMISE.search(reply or ""):
         return ReflectionResult(
-            False, "empty_promise",
+            False,
+            "empty_promise",
             "Câu trả lời hứa sẽ làm nhưng không gọi tool nào. Gọi tool đi.",
         )
 

@@ -39,14 +39,14 @@ from .envelope import new_nonce, wrap
 from .sanitize import clean, neutralize_tags, normalize, string_values, truncate
 
 __all__ = [
+    "Verdict",
     "clean",
-    "normalize",
-    "truncate",
-    "string_values",
     "neutralize_tags",
+    "new_nonce",
+    "normalize",
     "scan",
     "scan_and_log",
-    "Verdict",
+    "string_values",
+    "truncate",
     "wrap",
-    "new_nonce",
 ]

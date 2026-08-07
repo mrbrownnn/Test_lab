@@ -22,9 +22,10 @@ from __future__ import annotations
 import enum
 import uuid
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -37,9 +38,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
 )
-from sqlalchemy import JSON, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -62,7 +63,7 @@ def _uuid_pk() -> Mapped[uuid.UUID]:
     return mapped_column(UuidType, primary_key=True, default=uuid.uuid4)
 
 
-class TurnStatus(str, enum.Enum):
+class TurnStatus(enum.StrEnum):
     """Lifecycle of one conversation turn.
 
     ``queued`` → ``running`` → one of ``succeeded`` / ``failed`` / ``cancelled``
@@ -99,13 +100,13 @@ class User(Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     subject: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     issuer: Mapped[str] = mapped_column(String(255), nullable=False)
-    display_name: Mapped[Optional[str]] = mapped_column(String(255))
+    display_name: Mapped[str | None] = mapped_column(String(255))
 
     # Per-user overrides. NULL means "use the tier default from config", which is
     # what almost every row will say — these exist so support can lift a limit
     # for one account without a deploy.
-    daily_token_budget: Mapped[Optional[int]] = mapped_column(BigInteger)
-    daily_turn_limit: Mapped[Optional[int]] = mapped_column(Integer)
+    daily_token_budget: Mapped[int | None] = mapped_column(BigInteger)
+    daily_turn_limit: Mapped[int | None] = mapped_column(Integer)
 
     disabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -114,9 +115,7 @@ class User(Base):
 
     sessions: Mapped[list[Session]] = relationship(back_populates="user")
 
-    __table_args__ = (
-        UniqueConstraint("issuer", "subject", name="uq_users_issuer_subject"),
-    )
+    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_users_issuer_subject"),)
 
 
 class Session(Base):
@@ -145,7 +144,7 @@ class Session(Base):
     tool_results: Mapped[dict[str, Any]] = mapped_column(
         JsonB, nullable=False, default=dict, server_default="{}"
     )
-    current_intent: Mapped[Optional[str]] = mapped_column(String(32))
+    current_intent: Mapped[str | None] = mapped_column(String(32))
 
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -218,25 +217,25 @@ class Turn(Base):
     # seconds with no streaming, so a mobile client on a flaky connection WILL
     # retry. Without this, the retry buys the same answer a second time and the
     # user sees neither.
-    idempotency_key: Mapped[Optional[str]] = mapped_column(String(128))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
 
     user_message: Mapped[str] = mapped_column(Text, nullable=False)
-    reply: Mapped[Optional[str]] = mapped_column(Text)
+    reply: Mapped[str | None] = mapped_column(Text)
 
     # Step log and reasoning metadata, for support and for offline analysis.
     # Codes and counts, never amounts — same rule as the logs.
     steps: Mapped[list[Any]] = mapped_column(
         JsonB, nullable=False, default=list, server_default="[]"
     )
-    confidence: Mapped[Optional[str]] = mapped_column(String(16))
-    failure_reason: Mapped[Optional[str]] = mapped_column(String(128))
+    confidence: Mapped[str | None] = mapped_column(String(16))
+    failure_reason: Mapped[str | None] = mapped_column(String(128))
 
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     events: Mapped[list[TurnEvent]] = relationship(
         back_populates="turn", order_by="TurnEvent.sequence"
@@ -283,9 +282,7 @@ class TurnEvent(Base):
 
     turn: Mapped[Turn] = relationship(back_populates="events")
 
-    __table_args__ = (
-        UniqueConstraint("turn_id", "sequence", name="uq_turn_events_sequence"),
-    )
+    __table_args__ = (UniqueConstraint("turn_id", "sequence", name="uq_turn_events_sequence"),)
 
 
 class UsageLedger(Base):
@@ -306,9 +303,7 @@ class UsageLedger(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    turn_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("turns.id", ondelete="SET NULL")
-    )
+    turn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("turns.id", ondelete="SET NULL"))
 
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     model: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -343,11 +338,9 @@ class AuditLog(Base):
     __tablename__ = "audit_log"
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL")
-    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     action: Mapped[str] = mapped_column(String(64), nullable=False)
-    request_id: Mapped[Optional[str]] = mapped_column(String(64))
+    request_id: Mapped[str | None] = mapped_column(String(64))
 
     # Codes, counts and booleans. Enforced by convention and by review, because
     # a JSONB column cannot enforce it — see coach_core.obs.redact.

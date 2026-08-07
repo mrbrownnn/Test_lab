@@ -37,8 +37,9 @@ that does not add up is worse than no plan, because a user can act on it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any
 
 from . import constraints as constraint_layer
 from . import insights as insight_layer
@@ -46,8 +47,10 @@ from . import rules as rule_layer
 from . import tradeoffs as tradeoff_layer
 from .facts import Facts, collect
 from .planner import Plan, build, build_allocation
-from .report import AdvisoryReport, build as build_report
-from .review import Review, review as run_review
+from .report import AdvisoryReport
+from .report import build as build_report
+from .review import Review
+from .review import review as run_review
 
 MAX_REVIEW_ATTEMPTS = 2
 
@@ -61,9 +64,11 @@ class PlanningResult:
     plan: Plan = field(default_factory=Plan)
 
     def as_log_fields(self) -> dict:
-        return {**self.facts.as_log_fields(),
-                "findings": rule_layer.codes(self.findings),
-                **self.plan.as_log_fields()}
+        return {
+            **self.facts.as_log_fields(),
+            "findings": rule_layer.codes(self.findings),
+            **self.plan.as_log_fields(),
+        }
 
 
 @dataclass
@@ -76,7 +81,8 @@ class ReasoningResult:
     insights: list[insight_layer.Insight] = field(default_factory=list)
     trade_offs: list[tradeoff_layer.TradeOff] = field(default_factory=list)
     constraints: constraint_layer.ConstraintReport = field(
-        default_factory=constraint_layer.ConstraintReport)
+        default_factory=constraint_layer.ConstraintReport
+    )
     report: AdvisoryReport = field(default_factory=AdvisoryReport)
     review: Review = field(default_factory=Review)
     attempts: int = 1
@@ -117,8 +123,8 @@ class ReasoningResult:
 
 def plan_turn(
     session: Mapping[str, Any],
-    goal: Optional[str],
-    llm_tools: Optional[Sequence[str]] = None,
+    goal: str | None,
+    llm_tools: Sequence[str] | None = None,
     llm_wants_to_ask: bool = False,
 ) -> PlanningResult:
     """Phase 1 — Layers 1 to 3. Runs before any tool.
@@ -134,9 +140,14 @@ def plan_turn(
     """
     facts = collect(session)
     findings = rule_layer.evaluate(facts)
-    plan = build(goal, facts, dict(session.get("profile") or {}),
-                 findings=findings, llm_tools=llm_tools,
-                 llm_wants_to_ask=llm_wants_to_ask)
+    plan = build(
+        goal,
+        facts,
+        dict(session.get("profile") or {}),
+        findings=findings,
+        llm_tools=llm_tools,
+        llm_wants_to_ask=llm_wants_to_ask,
+    )
     return PlanningResult(facts=facts, findings=findings, plan=plan)
 
 
@@ -156,8 +167,9 @@ def _apply_review_fixes(
 
     if "no_rule_violation" in failed and not report.problems:
         # A critical rule fired but nothing surfaced it. Promote it.
-        report.problems = [i.text for i in insights if i.priority == 0] or \
-                          [i.text for i in insights]
+        report.problems = [i.text for i in insights if i.priority == 0] or [
+            i.text for i in insights
+        ]
 
     if "has_priority" in failed:
         urgent = [i.action for i in insights if i.priority == 0 and i.action]
@@ -169,7 +181,7 @@ def _apply_review_fixes(
 
 
 def _finding_drift(
-    before: Optional[list[rule_layer.Finding]],
+    before: list[rule_layer.Finding] | None,
     after: list[rule_layer.Finding],
 ) -> dict[str, list[str]]:
     """What the tools changed about the rule picture.
@@ -195,8 +207,8 @@ def _finding_drift(
 def conclude_turn(
     session: Mapping[str, Any],
     plan: Plan,
-    prior_findings: Optional[list[rule_layer.Finding]] = None,
-    stage_notes: Optional[dict[str, str]] = None,
+    prior_findings: list[rule_layer.Finding] | None = None,
+    stage_notes: dict[str, str] | None = None,
 ) -> ReasoningResult:
     """Phase 2 — Layers 4 to 7. Runs after the tools have written their results.
 
@@ -230,18 +242,14 @@ def conclude_turn(
     allocation = plan.allocation or build_allocation(facts, findings)
     constraints = constraint_layer.repair(allocation, facts)
 
-    report = build_report(facts, findings, insights, trade_offs, plan,
-                          constraints, stage_notes)
-    review = run_review(facts, findings, insights, trade_offs, plan,
-                        constraints, report)
+    report = build_report(facts, findings, insights, trade_offs, plan, constraints, stage_notes)
+    review = run_review(facts, findings, insights, trade_offs, plan, constraints, report)
 
     attempts = 1
     while not review.passed and attempts < MAX_REVIEW_ATTEMPTS:
         attempts += 1
-        report, constraints = _apply_review_fixes(
-            review, facts, insights, report, constraints)
-        review = run_review(facts, findings, insights, trade_offs, plan,
-                            constraints, report)
+        report, constraints = _apply_review_fixes(review, facts, insights, report, constraints)
+        review = run_review(facts, findings, insights, trade_offs, plan, constraints, report)
 
     # ── What happens when the checklist still says no ────────────────────
     # An earlier revision returned the report anyway and logged the failure,
@@ -258,9 +266,16 @@ def conclude_turn(
         report = _degrade(report, review)
 
     return ReasoningResult(
-        facts=facts, findings=findings, plan=plan, insights=insights,
-        trade_offs=trade_offs, constraints=constraints, report=report,
-        review=review, attempts=attempts, finding_drift=drift,
+        facts=facts,
+        findings=findings,
+        plan=plan,
+        insights=insights,
+        trade_offs=trade_offs,
+        constraints=constraints,
+        report=report,
+        review=review,
+        attempts=attempts,
+        finding_drift=drift,
     )
 
 
@@ -284,9 +299,10 @@ def _degrade(report: AdvisoryReport, review: Review) -> AdvisoryReport:
     """
     fatal = sorted(FATAL_CHECKS.intersection(review.failed))
     report.confidence = "low" if fatal else "medium"
-    report.caveats = list(report.caveats) + [
+    report.caveats = [
+        *report.caveats,
         "Mình chưa kiểm chứng được đầy đủ phần này, nên hãy xem như gợi ý tham "
-        "khảo chứ chưa phải kế hoạch chốt."
+        "khảo chứ chưa phải kế hoạch chốt.",
     ]
     if fatal:
         # Withhold the numbers, keep the diagnosis. "Here is what I see, but I
@@ -304,9 +320,9 @@ def _degrade(report: AdvisoryReport, review: Review) -> AdvisoryReport:
 
 def run(
     session: Mapping[str, Any],
-    goal: Optional[str],
-    llm_tools: Optional[Sequence[str]] = None,
-    stage_notes: Optional[dict[str, str]] = None,
+    goal: str | None,
+    llm_tools: Sequence[str] | None = None,
+    stage_notes: dict[str, str] | None = None,
 ) -> ReasoningResult:
     """Run both phases back to back, with no tools in between.
 
@@ -314,5 +330,6 @@ def run(
     identical, it just sees fewer facts.
     """
     phase1 = plan_turn(session, goal, llm_tools=llm_tools)
-    return conclude_turn(session, phase1.plan, prior_findings=phase1.findings,
-                         stage_notes=stage_notes)
+    return conclude_turn(
+        session, phase1.plan, prior_findings=phase1.findings, stage_notes=stage_notes
+    )
