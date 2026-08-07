@@ -481,15 +481,26 @@ def _keep_intent(
     return decision.action, None
 
 
-async def run_turn(session_id: str, message: str) -> dict[str, Any]:
-    """Run one complete conversation turn. This is what ``/chat`` calls.
+async def run_turn(
+    session_id: str,
+    message: str,
+    session: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Run one complete conversation turn.
 
     Args:
-        session_id: The session id. State is read from and written back to
-            ``SESSIONS`` under this id. A session silent for longer than
-            ``session_idle_timeout_s`` is rebuilt from scratch.
+        session_id: Identifier for this conversation, used for logging and as the
+            fallback lookup key.
         message: The user's raw message — UNTRUSTED data, cleaned and fenced in
             step 0 before it reaches any prompt.
+        session: The conversation state to operate on, MUTATED IN PLACE. The
+            caller owns loading and persisting it.
+
+            Passing it in is what lets the same orchestrator run against an
+            in-memory dict in tests and against Postgres in production, with no
+            branch here and no database import in the domain core. Omitted, it
+            falls back to the process-local store — which is fine for a single
+            process and loses everything on restart, so services always pass it.
 
     Returns:
         A dict with ``reply``, ``steps``, ``session_id`` and ``cards``. ``steps``
@@ -500,7 +511,10 @@ async def run_turn(session_id: str, message: str) -> dict[str, Any]:
         apologetic reply plus ``steps`` containing ``status="llm_error"``, so
         ``/chat`` stays a 200 and the user still gets a decent answer.
     """
-    session = get_session(session_id)
+    if session is None:
+        session = get_session(session_id)
+    session.setdefault("profile", {})
+    session.setdefault("history", [])
     steps: list[dict[str, Any]] = []
 
     # ── Step 0: handle untrusted data ─────────────────────────────────────
