@@ -17,5 +17,7 @@ __pycache__
 
 docs
 infra
-migrations
 *.md
+
+# migrations/ IS in the context: the `migrate` target copies it. The serving
+# targets do not, so it costs them nothing but context transfer.

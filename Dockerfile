@@ -75,6 +75,27 @@ EXPOSE 8000
 # Secrets arrive at RUN time, from Secret Manager.
 
 # ─────────────────────────────────────────────────────────────────────────
+# Migrations. Deliberately NOT part of the serving images: a container that can
+# rewrite the schema should not also be the one accepting public traffic.
+#
+# Placed before gateway/worker so the final stage — and therefore the default
+# target of a `docker build` with no --target — stays `worker` rather than
+# silently becoming this one.
+# ─────────────────────────────────────────────────────────────────────────
+FROM runtime-base AS migrate
+
+USER root
+# alembic is already a coach_platform dependency, but its env.py rewrites the URL
+# to postgresql+psycopg: migrations are synchronous, and asyncpg — the only
+# driver the serving images need — cannot run them.
+RUN pip install --no-cache-dir "psycopg[binary]>=3.1"
+COPY migrations /migrations
+USER 10001
+
+WORKDIR /migrations
+CMD ["alembic", "upgrade", "head"]
+
+# ─────────────────────────────────────────────────────────────────────────
 # Gateway
 # ─────────────────────────────────────────────────────────────────────────
 FROM runtime-base AS gateway

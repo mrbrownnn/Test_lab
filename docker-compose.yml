@@ -1,0 +1,141 @@
+# Local development stack. NOT a deployment artefact.
+#
+#   docker compose up --build      # then open http://localhost:8000/ui
+#
+# What this exists to solve: the gateway is one of five moving parts. Running its
+# container alone fails in the lifespan before uvicorn binds a port, which is why
+# even /healthz is unreachable — the process never gets that far. Postgres, Redis,
+# a queue and a worker are not optional extras here, they are the system.
+#
+# The differences from production are deliberate and each one is a trade:
+#   - Pub/Sub is the emulator, so no GCP project and no credentials are needed.
+#     Same client library and same at-least-once semantics; no durability.
+#   - AUTH_MODE=dev, so no identity provider. StaticVerifier maps a fixed string
+#     to a subject. This is why ENVIRONMENT=local matters — the UI is only
+#     mounted, and /docs only served, outside production.
+#   - Postgres and Redis hold no volume. `docker compose down` is a clean slate,
+#     which is what you want when the schema changes under you.
+
+name: coach-local
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+asyncpg://coach:coach@postgres:5432/coach
+  REDIS_URL: redis://redis:6379/0
+  ENVIRONMENT: local
+  LOG_LEVEL: INFO
+
+  AUTH_MODE: dev
+  # token -> subject. Paste the token into the UI's token box.
+  DEV_TOKENS: '{"dev-token":"local-user"}'
+
+  QUEUE_BACKEND: pubsub
+  GCP_PROJECT_ID: coach-local
+  PUBSUB_TOPIC: coach-turns
+  PUBSUB_SUBSCRIPTION: coach-turns-worker
+  # The one variable that turns the real client library into an emulator client.
+  # MemoryQueue is not usable here: it is an in-process asyncio.Queue, so a job
+  # published by the gateway container is invisible to the worker container.
+  PUBSUB_EMULATOR_HOST: pubsub:8085
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: coach
+      POSTGRES_PASSWORD: coach
+      POSTGRES_DB: coach
+    ports: ["5432:5432"] # exposed only so you can psql into it while debugging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coach -d coach"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    # Same policy as the Memorystore instance in Terraform, for the same reason:
+    # allkeys-lru would evict rate-limit buckets and budget counters under
+    # pressure, switching the spend controls off exactly when traffic is highest.
+    command: ["redis-server", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: >
+      gcloud beta emulators pubsub start
+      --host-port=0.0.0.0:8085 --project=coach-local
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8085/ >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # The emulator starts empty. Terraform creates the topic and subscription in
+  # GCP; nothing does locally, and publishing to a missing topic fails the turn
+  # after it has already been accepted — a 202 followed by silence.
+  pubsub-init:
+    image: curlimages/curl:8.10.1
+    depends_on:
+      pubsub: {condition: service_healthy}
+    # PUT is idempotent-ish: it 409s when the resource exists, which is the
+    # normal case on a re-up. Errors are swallowed on create and the GET at the
+    # end is what actually decides success, so a genuine failure still stops the
+    # stack instead of being discovered later as a turn that never runs.
+    #
+    # ackDeadlineSeconds must exceed the turn deadline (120s). The default of 10s
+    # would redeliver every turn while the first attempt is still running it, and
+    # you would pay for the same answer five times.
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        BASE=http://pubsub:8085/v1/projects/coach-local
+        curl -s -X PUT "$$BASE/topics/coach-turns" -o /dev/null || true
+        curl -s -X PUT "$$BASE/subscriptions/coach-turns-worker" \
+          -H 'Content-Type: application/json' \
+          -d '{"topic":"projects/coach-local/topics/coach-turns","ackDeadlineSeconds":600}' \
+          -o /dev/null || true
+        curl -sf "$$BASE/topics/coach-turns" -o /dev/null
+        curl -sf "$$BASE/subscriptions/coach-turns-worker" -o /dev/null
+        echo "pubsub emulator ready"
+
+  # Migrations run as their own step before anything serves, the same ordering
+  # deploy.yml uses. Not from application startup: two containers booting at once
+  # race each other for the same schema.
+  migrate:
+    build: {context: ., target: migrate}
+    environment:
+      DATABASE_URL: postgresql+asyncpg://coach:coach@postgres:5432/coach
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  gateway:
+    build: {context: ., target: gateway}
+    environment: *app-env
+    # .env supplies GOOGLE_API_KEY / MODEL_PROVIDER. It is in .dockerignore, so
+    # the key reaches the container at run time and never enters an image layer.
+    env_file: [.env]
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      pubsub-init: {condition: service_completed_successfully}
+
+  worker:
+    build: {context: ., target: worker}
+    environment:
+      <<: *app-env
+      PORT: "8001"
+    env_file: [.env]
+    ports: ["8001:8001"] # /healthz and /readyz for the worker
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      pubsub-init: {condition: service_completed_successfully}

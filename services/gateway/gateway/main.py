@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from coach_core import obs
@@ -33,6 +34,7 @@ from coach_platform.limits import Limiter
 from coach_platform.queue import build_queue
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from redis.asyncio import Redis
 
 from .routes import health, turns
@@ -165,6 +167,15 @@ def _route_template(request: Request) -> str:
 
 app.include_router(health.router)
 app.include_router(turns.router)
+
+
+# The development console, on the same origin as the API so it needs no CORS
+# policy and no second deployable. Mounted only outside production, on the same
+# reasoning as docs_url above: it ships a token box and talks to endpoints in a
+# way that assumes AUTH_MODE=dev, and neither belongs on a public origin.
+_WEB_DIR = Path(__file__).parent / "web"
+if ServiceSettings().environment != "production" and _WEB_DIR.is_dir():
+    app.mount("/ui", StaticFiles(directory=_WEB_DIR, html=True), name="ui")
 
 
 if __name__ == "__main__":
